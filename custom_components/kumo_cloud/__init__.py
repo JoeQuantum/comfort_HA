@@ -12,6 +12,7 @@ from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from .api import KumoCloudAPI, KumoCloudAuthError, KumoCloudConnectionError
 from .const import CONF_ACCESS_TOKEN, CONF_REFRESH_TOKEN, CONF_SITE_ID
 from .coordinator import KumoCloudConfigEntry, KumoCloudDataUpdateCoordinator
+from .push import KumoCloudPush
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -61,6 +62,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: KumoCloudConfigEntry) ->
     entry.runtime_data = coordinator
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    # Push complements the poll; setup never waits for or depends on it.
+    push = KumoCloudPush(hass, api, coordinator)
+    coordinator.push = push
+    entry.async_on_unload(push.async_stop)
+    push.start()
 
     return True
 

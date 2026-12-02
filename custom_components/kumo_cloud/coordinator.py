@@ -7,7 +7,7 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from time import monotonic
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import aiohttp
 from homeassistant.config_entries import ConfigEntry
@@ -23,6 +23,9 @@ from .const import (
     DEVICE_TELEMETRY_MAX_AGE,
     DOMAIN,
 )
+
+if TYPE_CHECKING:
+    from .push import KumoCloudPush
 
 type KumoCloudConfigEntry = ConfigEntry["KumoCloudDataUpdateCoordinator"]
 
@@ -85,6 +88,7 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
         self.command_locks: dict[str, asyncio.Lock] = {}
         self.device_revisions: dict[str, int] = {}
         self._pending_expiry: asyncio.TimerHandle | None = None
+        self.push: KumoCloudPush | None = None
 
     def next_device_revision(self, device_serial: str) -> int:
         """Order reads and accepted commands before they can update device state."""
@@ -236,42 +240,7 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
             # Process pending commands for the device
             self._process_pending_commands(device_serial, device_detail)
 
-            # Update the cached device data
-            self.devices[device_serial] = device_detail
-
-            # Also update the zone data if it contains the same info
-            for zone in self.zones:
-                if (
-                    zone.get("adapter")
-                    and zone["adapter"]["deviceSerial"] == device_serial
-                ):
-                    # Update adapter data with fresh device data
-                    zone["adapter"].update(
-                        {
-                            "roomTemp": device_detail.get("roomTemp"),
-                            "operationMode": device_detail.get("operationMode"),
-                            "power": device_detail.get("power"),
-                            "fanSpeed": device_detail.get("fanSpeed"),
-                            "airDirection": device_detail.get("airDirection"),
-                            "spCool": device_detail.get("spCool"),
-                            "spHeat": device_detail.get("spHeat"),
-                            "humidity": device_detail.get("humidity"),
-                        }
-                    )
-                    break
-
-            # Update the coordinator's data dict
-            self.data = {
-                "zones": self.zones,
-                "devices": self.devices,
-                "device_profiles": self.device_profiles,
-                "wireless_sensors": self.wireless_sensors,
-                "device_statuses": self.device_statuses,
-                "zone_notifications": self.zone_notifications,
-            }
-
-            # Notify all listeners that data has been updated
-            self.async_update_listeners()
+            self._publish_device(device_serial, device_detail)
 
             _LOGGER.debug("Refreshed device %s data", device_serial)
 
@@ -291,6 +260,67 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
             self.device_update_success[device_serial] = False
             self.async_update_listeners()
             _LOGGER.warning("Failed to refresh device %s: %s", device_serial, err)
+
+    def _publish_device(
+        self, device_serial: str, device_detail: dict[str, Any]
+    ) -> None:
+        """Store one device's detail outside a full poll and notify entities."""
+        self.devices[device_serial] = device_detail
+
+        # Also update the zone data if it contains the same info
+        for zone in self.zones:
+            if zone.get("adapter") and zone["adapter"]["deviceSerial"] == device_serial:
+                # Update adapter data with fresh device data
+                zone["adapter"].update(
+                    {
+                        "roomTemp": device_detail.get("roomTemp"),
+                        "operationMode": device_detail.get("operationMode"),
+                        "power": device_detail.get("power"),
+                        "fanSpeed": device_detail.get("fanSpeed"),
+                        "airDirection": device_detail.get("airDirection"),
+                        "spCool": device_detail.get("spCool"),
+                        "spHeat": device_detail.get("spHeat"),
+                        "humidity": device_detail.get("humidity"),
+                    }
+                )
+                break
+
+        # Update the coordinator's data dict
+        self.data = {
+            "zones": self.zones,
+            "devices": self.devices,
+            "device_profiles": self.device_profiles,
+            "wireless_sensors": self.wireless_sensors,
+            "device_statuses": self.device_statuses,
+            "zone_notifications": self.zone_notifications,
+        }
+
+        # Notify all listeners without resetting the poll schedule. A push
+        # source must never postpone the poll that serves as its fallback.
+        self.async_update_listeners()
+
+    def apply_push_update(self, device_serial: str, changes: dict[str, Any]) -> bool:
+        """Merge pushed device values into the last polled detail.
+
+        A push needs a polled baseline and never decides availability by
+        itself: entities still require the last poll to have succeeded.
+        """
+        current = self.devices.get(device_serial)
+        if not current or not changes:
+            return False
+
+        pushed = _parse_updated_at(changes.get("updatedAt"))
+        known = _parse_updated_at(current.get("updatedAt"))
+        if pushed is not None and known is not None and pushed < known:
+            _LOGGER.debug("Ignoring stale push for %s", device_serial)
+            return False
+
+        # Supersede reads that started before this push.
+        self.next_device_revision(device_serial)
+        device_detail = {**current, **changes}
+        self._process_pending_commands(device_serial, device_detail)
+        self._publish_device(device_serial, device_detail)
+        return True
 
     def async_auth_failed(self) -> None:
         """Start reauthentication for failures outside scheduled coordinator polls."""

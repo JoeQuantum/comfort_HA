@@ -13,10 +13,10 @@
     "documentation": "https://github.com/JoeQuantum/comfort_HA/",
     "homeassistant": "2025.1.0",
     "integration_type": "hub",
-    "iot_class": "cloud_polling",
+    "iot_class": "cloud_push",
     "issue_tracker": "https://github.com/JoeQuantum/comfort_HA/issues",
     "loggers": ["kumo_cloud"],
     "quality_scale": "bronze",
-    "requirements": [],
+    "requirements": ["python-socketio[client]>=5.11.0"],
     "version": "1.4.3"
 }
