@@ -190,6 +190,25 @@ class PushTests(IntegrationTestCase):
         await readback
         self.assertEqual(self.device.device_data["roomTemp"], 19)
 
+    async def test_push_supersedes_a_poll_that_started_earlier(self):
+        await self.start()
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        async def slow_detail(_):
+            entered.set()
+            await release.wait()
+            return detail(roomTemp=25)
+
+        self.api.get_device_details.side_effect = slow_detail
+        poll = asyncio.create_task(self.coordinator.async_refresh())
+        await asyncio.wait_for(entered.wait(), timeout=2)
+        await self.update(roomTemp=19)
+        release.set()
+        await poll
+        self.assertTrue(self.coordinator.last_update_success)
+        self.assertEqual(self.device.device_data["roomTemp"], 19)
+        self.assertTrue(self.entity.available)
+
     async def test_push_confirms_a_pending_command(self):
         await self.start()
         self.coordinator.cache_command("unit-a", "spCool", 22.5)

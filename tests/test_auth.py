@@ -88,6 +88,28 @@ class APIAuthTests(HATestCase):
             "Bearer new-access",
         )
 
+    async def test_access_token_helper_refreshes_near_expiry_for_push(self):
+        self.api.token_expires_at = datetime.now() + timedelta(seconds=1200)
+        self.assertEqual(await self.api.async_get_access_token(), "old-access")
+        self.session.post.assert_not_called()
+        generation = self.api.token_generation
+        self.api.token_expires_at = datetime.now() - timedelta(seconds=1)
+        self.session.post.return_value = self.rotation()
+        self.assertEqual(await self.api.async_get_access_token(), "new-access")
+        self.assertEqual(self.api.token_generation, generation + 1)
+        self.persist.assert_called_once()
+        # A push names the generation it was rejected with; an older one is a no-op.
+        await self.api.refresh_access_token(generation=generation)
+        self.session.post.assert_called_once()
+
+    async def test_access_token_helper_requires_reauth_after_failed_refresh(self):
+        self.api.token_expires_at = datetime.now() - timedelta(seconds=1)
+        self.session.post.return_value = Response(401)
+        for _ in range(2):
+            with self.assertRaises(KumoCloudAuthError):
+                await self.api.async_get_access_token()
+        self.session.post.assert_called_once()
+
     async def test_repeated_rejection_is_bounded_and_requires_reauth(self):
         self.session.get.return_value = Response(401)
         self.session.post.return_value = self.rotation()
