@@ -172,16 +172,18 @@ network failures remain connection errors.
 Several Home Assistant integrations talk to Mitsubishi mini-splits. They make
 different tradeoffs; pick whichever matches your setup.
 
-### vs. HA Core [`mitsubishi_comfort`](https://github.com/home-assistant/core/tree/dev/homeassistant/components/mitsubishi_comfort) (shipping in 2026.6)
+### vs. [Home Assistant's built-in Mitsubishi Comfort integration](https://www.home-assistant.io/integrations/mitsubishi_comfort/)
 
-Home Assistant Core gained a first-party `mitsubishi_comfort` integration in
-May 2026, expected in the 2026.6 release. It also talks to the Kumo Cloud V3
-API and is maintained as part of HA Core.
+The built-in `mitsubishi_comfort` integration was introduced in Home Assistant
+2026.6. It polls and controls indoor units directly over your local network.
+During setup, it uses your Kumo Cloud account to discover devices and retrieve
+their local credentials.
 
-**Choose `mitsubishi_comfort` if** you want the lowest-maintenance path and
-only need climate control. Bugfixes ship with Home Assistant releases.
+**Choose the built-in integration** if Home Assistant can reach your units over
+the local network and you want local control. Updates ship with Home Assistant.
 
-**Choose this integration if you also want:**
+**Choose this integration** if you need cloud control without direct network
+access to your units, or if you want these features:
 - Per-zone **standalone temperature and humidity sensor entities**, independent
   of the climate entity — usable in history graphs, templates, and automations
   without `state_attr()` indirection
