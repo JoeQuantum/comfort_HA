@@ -355,21 +355,18 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
         device_detail: dict[str, Any],
         started: datetime,
     ) -> dict[str, Any]:
-        """Keep each held value that is newer than the read's."""
+        """Keep newer held values, including fields omitted by an older read."""
         if not device_detail:
             return device_detail
         stamp = FieldStamp(_parse_updated_at(device_detail.get("updatedAt")), started)
         current = self.devices.get(device_serial, {})
         held = self._field_stamps.get(device_serial, {})
         merged = dict(device_detail)
-        stamps = {}
-        for field in merged:
-            previous = held.get(field)
-            if previous and field in current and not stamp.supersedes(previous):
+        stamps = dict.fromkeys(merged, stamp)
+        for field, previous in held.items():
+            if field in current and not stamp.supersedes(previous):
                 merged[field] = current[field]
                 stamps[field] = previous
-            else:
-                stamps[field] = stamp
         self._field_stamps[device_serial] = stamps
         return merged
 

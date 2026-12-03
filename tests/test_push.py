@@ -565,3 +565,18 @@ class PushTests(IntegrationTestCase):
         # updatedAt has not moved yet, but the push was sent after the read.
         await self.update(spCool=22.5, updatedAt=lagging)
         self.assertEqual(self.device.device_data["spCool"], 22.5)
+
+    async def test_older_poll_omitting_humidity_keeps_newer_push_reading(self):
+        await self.start()
+        older = self.polled
+        await self.update(humidity=47, updatedAt=stamp())
+        self.assertEqual(self.entity.current_humidity, 47)
+
+        self.api.get_device_details.side_effect = lambda _: detail(updatedAt=older)
+        await self.coordinator.async_refresh()
+        self.assertEqual(self.entity.current_humidity, 47)
+
+        # A newer snapshot can still clear a humidity reading it no longer reports.
+        self.api.get_device_details.side_effect = lambda _: detail()
+        await self.coordinator.async_refresh()
+        self.assertIsNone(self.entity.current_humidity)
