@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from time import monotonic
@@ -87,6 +88,12 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
         self.cached_commands: dict[tuple[str, str], PendingCommand] = {}
         self.command_locks: dict[str, asyncio.Lock] = {}
         self.device_revisions: dict[str, int] = {}
+        # When each held device value was current, per field, so an older
+        # reading or push cannot replace a newer one.
+        self._field_times: dict[str, dict[str, datetime]] = {}
+        # Pushed fields since the last read: the read revision current when
+        # each arrived, and its time.
+        self._pushed: dict[str, dict[str, tuple[int, datetime | None]]] = {}
         self._pending_expiry: asyncio.TimerHandle | None = None
         self.push: KumoCloudPush | None = None
 
@@ -97,14 +104,24 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
         return revision
 
     def _process_pending_commands(
-        self, device_serial: str, device_detail: dict[str, Any]
+        self,
+        device_serial: str,
+        device_detail: dict[str, Any],
+        fields: Collection[str] | None = None,
     ) -> None:
-        """Acknowledge matching values without altering the cloud response."""
+        """Acknowledge matching values without altering the cloud response.
+
+        With fields, only commands those fields report on are confirmed, so a
+        partial update cannot confirm a setting it does not carry.
+        """
         self._expire_pending_commands()
         for key, pending in list(self.cached_commands.items()):
             serial, command = key
             if serial != device_serial:
                 continue
+            if fields is not None and command not in fields:
+                if command != "operationMode" or "power" not in fields:
+                    continue
             actual = device_detail.get(command)
             if command == "operationMode":
                 if actual in ("autoHeat", "autoCool"):
@@ -125,6 +142,7 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
             # Get device details for each zone
             devices = {}
             revisions = {}
+            started = {}
             device_update_success = {}
             device_profiles = {}
             wireless_sensors = {}
@@ -135,6 +153,7 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
                 if zone.get("adapter"):
                     device_serial = zone["adapter"]["deviceSerial"]
                     revisions[device_serial] = self.next_device_revision(device_serial)
+                    started[device_serial] = dt_util.utcnow()
                     zone_id = zone["id"]
                     has_sensor = zone["adapter"].get("hasSensor", False)
 
@@ -199,6 +218,9 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
                         serial, False
                     )
                 else:
+                    devices[serial] = detail = self._accept_read(
+                        serial, detail, revisions[serial], started[serial]
+                    )
                     self._process_pending_commands(serial, detail)
 
             # Store the data for access by entities
@@ -230,12 +252,16 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
     async def async_refresh_device(self, device_serial: str) -> None:
         """Refresh a specific device's data immediately."""
         revision = self.next_device_revision(device_serial)
+        started = dt_util.utcnow()
         try:
             # Get fresh device details
             device_detail = await self.api.get_device_details(device_serial)
             if revision != self.device_revisions.get(device_serial):
                 return
             self.device_update_success[device_serial] = bool(device_detail)
+            device_detail = self._accept_read(
+                device_serial, device_detail, revision, started
+            )
 
             # Process pending commands for the device
             self._process_pending_commands(device_serial, device_detail)
@@ -299,26 +325,77 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
         # source must never postpone the poll that serves as its fallback.
         self.async_update_listeners()
 
-    def apply_push_update(self, device_serial: str, changes: dict[str, Any]) -> bool:
-        """Merge pushed device values into the last polled detail.
+    def _accept_read(
+        self,
+        device_serial: str,
+        device_detail: dict[str, Any],
+        revision: int,
+        started: datetime,
+    ) -> dict[str, Any]:
+        """Keep pushed values that are newer than a read started before them."""
+        pushed = self._pushed.pop(device_serial, {})
+        if not device_detail:
+            return device_detail
+        # updatedAt can lag a setting change by minutes, so the read also
+        # counts as current from the moment it started.
+        updated = _parse_updated_at(device_detail.get("updatedAt"))
+        read_at = max(updated, started) if updated else started
+        current = self.devices.get(device_serial, {})
+        previous = self._field_times.get(device_serial, {})
+        merged = dict(device_detail)
+        times = dict.fromkeys(merged, read_at)
+        for field, (seen_revision, pushed_at) in pushed.items():
+            if seen_revision < revision or field not in current:
+                continue  # The read started after this push.
+            if pushed_at and read_at > pushed_at:
+                continue  # The read saw a later state than the push.
+            merged[field] = current[field]
+            times.pop(field, None)
+            if field in previous:
+                times[field] = previous[field]
+        self._field_times[device_serial] = {
+            field: when for field, when in times.items() if when
+        }
+        return merged
 
-        A push needs a polled baseline and never decides availability by
+    def apply_push_update(
+        self,
+        device_serial: str,
+        changes: dict[str, Any],
+        sent_at: datetime | None = None,
+    ) -> bool:
+        """Merge pushed device values into the last read detail.
+
+        A push needs a read baseline and never decides availability by
         itself: entities still require the last poll to have succeeded.
+        Each field is dropped when the held value is newer than the push.
         """
         current = self.devices.get(device_serial)
         if not current or not changes:
             return False
 
-        pushed = _parse_updated_at(changes.get("updatedAt"))
-        known = _parse_updated_at(current.get("updatedAt"))
-        if pushed is not None and known is not None and pushed < known:
-            _LOGGER.debug("Ignoring stale push for %s", device_serial)
-            return False
+        when = _parse_updated_at(changes.get("updatedAt")) or sent_at
+        times = self._field_times.setdefault(device_serial, {})
+        if when is not None:
+            stale = [f for f in changes if f in times and when < times[f]]
+            if stale:
+                _LOGGER.debug("Ignoring stale %s for %s", stale, device_serial)
+                changes = {f: v for f, v in changes.items() if f not in stale}
+                if not changes:
+                    return False
 
-        # Supersede reads that started before this push.
-        self.next_device_revision(device_serial)
+        # A read already in flight keeps these fields unless it saw later data.
+        revision = self.device_revisions.get(device_serial, 0)
+        pushed = self._pushed.setdefault(device_serial, {})
+        for field in changes:
+            pushed[field] = (revision, when)
+            if when is not None:
+                times[field] = when
+            else:
+                times.pop(field, None)
+
         device_detail = {**current, **changes}
-        self._process_pending_commands(device_serial, device_detail)
+        self._process_pending_commands(device_serial, device_detail, changes)
         self._publish_device(device_serial, device_detail)
         return True
 

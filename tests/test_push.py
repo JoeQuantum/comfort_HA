@@ -55,6 +55,8 @@ class FakeClient:
         raise SocketConnectionError(outcome)
 
     async def emit(self, event, data):
+        if (event, data) in self.harness.emit_failures:
+            raise ConnectionResetError(event)
         self.emitted.append((event, data))
 
     async def disconnect(self):
@@ -72,6 +74,7 @@ class PushTests(IntegrationTestCase):
         await super().asyncSetUp()
         self.clients = []
         self.outcomes = []
+        self.emit_failures = set()
         self.delays = []
         self.ticks = asyncio.Semaphore(0)
         self.push_api = SimpleNamespace(
@@ -175,16 +178,11 @@ class PushTests(IntegrationTestCase):
 
     async def test_push_supersedes_a_readback_that_started_earlier(self):
         await self.start()
-        entered, release = asyncio.Event(), asyncio.Event()
-
-        async def slow_detail(_):
-            entered.set()
-            await release.wait()
-            return detail(roomTemp=25)
-
-        self.api.get_device_details.side_effect = slow_detail
-        readback = asyncio.create_task(self.coordinator.async_refresh_device("unit-a"))
-        await asyncio.wait_for(entered.wait(), timeout=2)
+        readback, release = await self.slow_read(
+            lambda: self.coordinator.async_refresh_device("unit-a"),
+            roomTemp=25,
+            updatedAt=stamp(-60),
+        )
         await self.update(roomTemp=19)
         release.set()
         await readback
@@ -192,16 +190,9 @@ class PushTests(IntegrationTestCase):
 
     async def test_push_supersedes_a_poll_that_started_earlier(self):
         await self.start()
-        entered, release = asyncio.Event(), asyncio.Event()
-
-        async def slow_detail(_):
-            entered.set()
-            await release.wait()
-            return detail(roomTemp=25)
-
-        self.api.get_device_details.side_effect = slow_detail
-        poll = asyncio.create_task(self.coordinator.async_refresh())
-        await asyncio.wait_for(entered.wait(), timeout=2)
+        poll, release = await self.slow_read(
+            self.coordinator.async_refresh, roomTemp=25, updatedAt=stamp(-60)
+        )
         await self.update(roomTemp=19)
         release.set()
         await poll
@@ -382,3 +373,159 @@ class PushTests(IntegrationTestCase):
             },
         )
         self.assertNotIn("unit-a", json.dumps(result["push"]))
+
+    async def slow_read(self, start, **values):
+        """Hold a detail read open; returns (entered, release)."""
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        async def slow_detail(_):
+            entered.set()
+            await release.wait()
+            return detail(**values)
+
+        self.api.get_device_details.side_effect = slow_detail
+        task = asyncio.create_task(start())
+        await asyncio.wait_for(entered.wait(), timeout=2)
+        return task, release
+
+    async def test_push_sent_before_the_polled_detail_cannot_roll_it_back(self):
+        await self.start()
+        self.api.get_device_details.side_effect = lambda _: detail(spCool=23)
+        await self.coordinator.async_refresh()
+        # A short event (no updatedAt) sent before the poll's detail arrives late.
+        await self.client.fire(
+            "device_update",
+            {"deviceSerial": "unit-a", "date": stamp(-30), "spCool": 22},
+        )
+        self.assertEqual(self.device.device_data["spCool"], 23)
+
+    async def test_push_sent_before_a_readback_cannot_roll_it_back(self):
+        await self.start()
+        self.api.get_device_details.side_effect = lambda _: detail(spCool=23)
+        await self.coordinator.async_refresh_device("unit-a")
+        await self.client.fire(
+            "device_update",
+            {"deviceSerial": "unit-a", "date": stamp(-30), "spCool": 22},
+        )
+        self.assertEqual(self.device.device_data["spCool"], 23)
+
+    async def test_newer_read_wins_over_a_push_that_arrived_during_it(self):
+        await self.start()
+        poll, release = await self.slow_read(
+            self.coordinator.async_refresh, spCool=23, updatedAt=stamp(30)
+        )
+        await self.update(spCool=22)
+        release.set()
+        await poll
+        self.assertEqual(self.device.device_data["spCool"], 23)
+
+    async def test_status_event_does_not_block_later_device_fields(self):
+        await self.start()
+        await self.client.fire(
+            "device_status_v2",
+            {"deviceSerial": "unit-a", "date": stamp(30), "status": "connected"},
+        )
+        await self.update(roomTemp=19, updatedAt=stamp(10))
+        self.assertEqual(self.device.device_data["roomTemp"], 19)
+
+    async def test_partial_push_keeps_fields_a_concurrent_poll_read(self):
+        await self.start()
+        poll, release = await self.slow_read(
+            self.coordinator.async_refresh, fanSpeed="high", updatedAt=stamp(-60)
+        )
+        await self.update(roomTemp=19)
+        release.set()
+        await poll
+        self.assertEqual(self.device.device_data["roomTemp"], 19)
+        self.assertEqual(self.device.device_data["fanSpeed"], "high")
+
+    async def test_partial_push_keeps_fields_a_concurrent_readback_read(self):
+        await self.start()
+        readback, release = await self.slow_read(
+            lambda: self.coordinator.async_refresh_device("unit-a"),
+            fanSpeed="high",
+            updatedAt=stamp(-60),
+        )
+        await self.update(roomTemp=19)
+        release.set()
+        await readback
+        self.assertEqual(self.device.device_data["roomTemp"], 19)
+        self.assertEqual(self.device.device_data["fanSpeed"], "high")
+
+    async def test_partial_push_confirms_only_fields_it_carries(self):
+        await self.start()
+        # The polled spCool already equals the request, but no reading has
+        # confirmed it since the command was accepted.
+        self.coordinator.cache_command("unit-a", "spCool", 25)
+        self.coordinator.cache_command("unit-a", "operationMode", "cool")
+        await self.update(roomTemp=21)
+        self.assertEqual(
+            self.coordinator.pending_commands("unit-a"),
+            {"spCool": 25, "operationMode": "cool"},
+        )
+        # power reports on operationMode, so it confirms the mode request.
+        await self.update(power=1)
+        self.assertEqual(self.coordinator.pending_commands("unit-a"), {"spCool": 25})
+
+    async def test_failed_device_read_keeps_the_subscription(self):
+        await self.start()
+        self.api.get_device_details.side_effect = KumoCloudConnectionError("offline")
+        await self.coordinator.async_refresh()
+        for _ in range(5):
+            await asyncio.sleep(0)
+        self.assertEqual(self.push.subscribed, {"unit-a"})
+        self.assertNotIn(("unsubscribe", "unit-a"), self.client.emitted)
+
+    async def test_reconnect_during_a_failed_device_read_still_subscribes(self):
+        await self.start()
+        self.api.get_device_details.side_effect = KumoCloudConnectionError("offline")
+        await self.coordinator.async_refresh()
+        await self.client.drop()
+        await self.settle(lambda: self.delays == [2])
+        self.ticks.release()
+        await self.settle(lambda: len(self.clients) == 2 and self.push.connected)
+        self.assertEqual(self.push.subscribed, {"unit-a"})
+
+    async def test_failed_subscribe_is_retried(self):
+        self.emit_failures = {("subscribe", "unit-a")}
+        await self.start()
+        self.assertEqual(self.push.subscribed, frozenset())
+        self.emit_failures.clear()
+        await self.coordinator.async_refresh()
+        await self.settle(lambda: self.push.subscribed == {"unit-a"})
+        self.assertIn(("subscribe", "unit-a"), self.client.emitted)
+
+    async def test_failed_account_subscribe_is_retried(self):
+        self.emit_failures = {("subscribe", ("", "user-1"))}
+        await self.start()
+        self.emit_failures.clear()
+        await self.coordinator.async_refresh()
+        await self.settle(lambda: ("subscribe", ("", "user-1")) in self.client.emitted)
+
+    async def test_read_started_after_a_push_wins(self):
+        await self.start()
+        # Without a date, only the read order tells which is newer.
+        await self.client.fire(
+            "device_update", {"deviceSerial": "unit-a", "roomTemp": 19}
+        )
+        self.assertEqual(self.device.device_data["roomTemp"], 19)
+        self.api.get_device_details.side_effect = lambda _: detail(
+            roomTemp=25, updatedAt=stamp(-60)
+        )
+        await self.coordinator.async_refresh()
+        self.assertEqual(self.device.device_data["roomTemp"], 25)
+
+    async def test_push_sent_before_a_read_cannot_roll_back_a_lagging_updated_at(self):
+        await self.start()
+        # updatedAt can trail a setting change by minutes; the read still saw it.
+        self.api.get_device_details.side_effect = lambda _: detail(
+            spCool=23, updatedAt=stamp(-180)
+        )
+        await self.coordinator.async_refresh()
+        await self.client.fire(
+            "device_update",
+            {"deviceSerial": "unit-a", "date": stamp(-30), "spCool": 22},
+        )
+        self.assertEqual(self.device.device_data["spCool"], 23)
+        await self.update(spCool=24)
+        self.assertEqual(self.device.device_data["spCool"], 24)

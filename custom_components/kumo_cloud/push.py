@@ -89,6 +89,7 @@ class KumoCloudPush:
         self._connected_at = 0.0
         self._disconnected = asyncio.Event()
         self._subscribed: set[str] = set()
+        self._account_subscribed = False
         self._last_event_time: dict[tuple[str, str], datetime] = {}
         self._token_generation: int | None = None
         self._auth_rejected = False
@@ -190,6 +191,7 @@ class KumoCloudPush:
         client, self._client = self._client, None
         self._connected = False
         self._subscribed.clear()
+        self._account_subscribed = False
         if client is None:
             return
         try:
@@ -241,15 +243,14 @@ class KumoCloudPush:
         self._connected_at = monotonic()
         self.connects += 1
         self._subscribed.clear()
-        user_id = _user_id(self.api.access_token or "")
-        if user_id:
-            await self._emit("subscribe", ("", user_id))
+        self._account_subscribed = False
         await self._sync_subscriptions()
 
     def _on_disconnect(self) -> None:
         _LOGGER.debug("Cloud push disconnected")
         self._connected = False
         self._subscribed.clear()
+        self._account_subscribed = False
         self._disconnected.set()
 
     def _on_connect_error(self, data: Any) -> None:
@@ -292,26 +293,33 @@ class KumoCloudPush:
             }
         self.events += 1
         self.last_event = monotonic()
-        if self.coordinator.apply_push_update(serial, changes):
+        if self.coordinator.apply_push_update(serial, changes, sent):
             _LOGGER.debug("Applied %s %s for %s", event, sorted(changes), serial)
+
+    def _wanted(self) -> set[str]:
+        # Every adapter in the last zone list, including one whose detail
+        # read just failed: a failed poll must not drop its subscription.
+        return set(self.coordinator.devices)
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        """Follow devices added or removed by a poll."""
+        """Follow devices added or removed by a poll, and retry failed sends."""
         if not self._connected:
             return
-        wanted = {
-            serial for serial, detail in self.coordinator.devices.items() if detail
-        }
-        if wanted != self._subscribed:
+        if self._wanted() != self._subscribed or not self._account_subscribed:
             self.hass.async_create_background_task(
                 self._sync_subscriptions(), "kumo_cloud push subscriptions"
             )
 
     async def _sync_subscriptions(self) -> None:
-        wanted = {
-            serial for serial, detail in self.coordinator.devices.items() if detail
-        }
+        """Subscribe what is missing; a failed send is retried on the next poll."""
+        if not self._account_subscribed:
+            user_id = _user_id(self.api.access_token or "")
+            # A token without an account id has nothing to subscribe.
+            self._account_subscribed = not user_id or await self._emit(
+                "subscribe", ("", user_id)
+            )
+        wanted = self._wanted()
         for serial in sorted(self._subscribed - wanted):
             self._subscribed.discard(serial)
             self._last_event_time.pop((serial, DEVICE_UPDATE), None)
@@ -320,17 +328,24 @@ class KumoCloudPush:
         for serial in sorted(wanted - self._subscribed):
             if not self._connected:
                 return
+            # Claim the serial first so a concurrent sync skips it.
             self._subscribed.add(serial)
-            await self._emit("subscribe", serial)
-            await self._emit(DEVICE_STATUS, serial)
-            # Ask the adapter for its current state, as the app does on open.
-            await self._emit("force_adapter_request", (serial, "iuStatus"))
+            sent = (
+                await self._emit("subscribe", serial)
+                and await self._emit(DEVICE_STATUS, serial)
+                # Ask the adapter for its current state, as the app does on open.
+                and await self._emit("force_adapter_request", (serial, "iuStatus"))
+            )
+            if not sent:
+                self._subscribed.discard(serial)
 
-    async def _emit(self, event: str, data: Any) -> None:
+    async def _emit(self, event: str, data: Any) -> bool:
         client = self._client
         if client is None:
-            return
+            return False
         try:
             await client.emit(event, data)
         except Exception as err:  # noqa: BLE001 - the poll is the fallback
             _LOGGER.debug("Cloud push emit %s failed: %s", event, type(err).__name__)
+            return False
+        return True
