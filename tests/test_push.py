@@ -114,6 +114,12 @@ class PushTests(IntegrationTestCase):
         await self.settle(lambda: self.push.connected or self.delays)
 
     @property
+    def polled(self):
+        # The record time of the last read: the cloud can keep it for minutes
+        # while values change.
+        return self.coordinator.devices["unit-a"]["updatedAt"]
+
+    @property
     def client(self):
         return self.clients[-1]
 
@@ -181,7 +187,7 @@ class PushTests(IntegrationTestCase):
         readback, release = await self.slow_read(
             lambda: self.coordinator.async_refresh_device("unit-a"),
             roomTemp=25,
-            updatedAt=stamp(-60),
+            updatedAt=self.polled,
         )
         await self.update(roomTemp=19)
         release.set()
@@ -191,7 +197,7 @@ class PushTests(IntegrationTestCase):
     async def test_push_supersedes_a_poll_that_started_earlier(self):
         await self.start()
         poll, release = await self.slow_read(
-            self.coordinator.async_refresh, roomTemp=25, updatedAt=stamp(-60)
+            self.coordinator.async_refresh, roomTemp=25, updatedAt=self.polled
         )
         await self.update(roomTemp=19)
         release.set()
@@ -431,7 +437,7 @@ class PushTests(IntegrationTestCase):
     async def test_partial_push_keeps_fields_a_concurrent_poll_read(self):
         await self.start()
         poll, release = await self.slow_read(
-            self.coordinator.async_refresh, fanSpeed="high", updatedAt=stamp(-60)
+            self.coordinator.async_refresh, fanSpeed="high", updatedAt=self.polled
         )
         await self.update(roomTemp=19)
         release.set()
@@ -444,7 +450,7 @@ class PushTests(IntegrationTestCase):
         readback, release = await self.slow_read(
             lambda: self.coordinator.async_refresh_device("unit-a"),
             fanSpeed="high",
-            updatedAt=stamp(-60),
+            updatedAt=self.polled,
         )
         await self.update(roomTemp=19)
         release.set()
@@ -519,7 +525,7 @@ class PushTests(IntegrationTestCase):
         await self.start()
         # updatedAt can trail a setting change by minutes; the read still saw it.
         self.api.get_device_details.side_effect = lambda _: detail(
-            spCool=23, updatedAt=stamp(-180)
+            spCool=23, updatedAt=self.polled
         )
         await self.coordinator.async_refresh()
         await self.client.fire(
@@ -529,3 +535,33 @@ class PushTests(IntegrationTestCase):
         self.assertEqual(self.device.device_data["spCool"], 23)
         await self.update(spCool=24)
         self.assertEqual(self.device.device_data["spCool"], 24)
+
+    async def test_read_of_an_older_record_cannot_roll_back_a_push(self):
+        reads = {
+            "poll": self.coordinator.async_refresh,
+            "readback": lambda: self.coordinator.async_refresh_device("unit-a"),
+        }
+        await self.start()
+        for name, read in reads.items():
+            with self.subTest(name):
+                pushed = stamp(60 if name == "poll" else 120)
+                await self.update(spCool=22.5, updatedAt=pushed)
+                # The read starts after the push, but returns the record
+                # from before it.
+                self.api.get_device_details.side_effect = lambda _: detail(
+                    spCool=25, updatedAt=stamp(-30)
+                )
+                await read()
+                self.assertEqual(self.device.device_data["spCool"], 22.5)
+                self.assertEqual(self.device.device_data["updatedAt"], pushed)
+
+    async def test_full_push_with_the_read_updated_at_wins(self):
+        await self.start()
+        lagging = self.polled
+        self.api.get_device_details.side_effect = lambda _: detail(
+            spCool=25, updatedAt=lagging
+        )
+        await self.coordinator.async_refresh()
+        # updatedAt has not moved yet, but the push was sent after the read.
+        await self.update(spCool=22.5, updatedAt=lagging)
+        self.assertEqual(self.device.device_data["spCool"], 22.5)

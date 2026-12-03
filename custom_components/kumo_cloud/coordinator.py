@@ -41,6 +41,32 @@ class PendingCommand:
     expires_at: float
 
 
+@dataclass(frozen=True)
+class FieldStamp:
+    """When a held device value was current.
+
+    state is the cloud's updatedAt, which can trail a change by minutes.
+    seen is when the value was observed: a push's send time (its arrival
+    without one), or the moment a read started.
+    """
+
+    state: datetime | None
+    seen: datetime
+
+    def supersedes(self, held: FieldStamp) -> bool:
+        """Whether a value stamped like this may replace the held one."""
+        if self.state and held.state and self.state != held.state:
+            # Two versions of the device record: the later one wins,
+            # whenever each was read or pushed.
+            return self.state > held.state
+        if self.state and self.state > held.seen:
+            return True  # Written after the held value was observed.
+        if held.state and held.state > self.seen:
+            return False  # The held value was written after this one was seen.
+        # Same record, or no record time to compare: the later observation wins.
+        return self.seen >= held.seen
+
+
 def _parse_updated_at(value: Any) -> datetime | None:
     """Read a timezone-aware device timestamp without trusting malformed data."""
     if not isinstance(value, str):
@@ -90,10 +116,7 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
         self.device_revisions: dict[str, int] = {}
         # When each held device value was current, per field, so an older
         # reading or push cannot replace a newer one.
-        self._field_times: dict[str, dict[str, datetime]] = {}
-        # Pushed fields since the last read: the read revision current when
-        # each arrived, and its time.
-        self._pushed: dict[str, dict[str, tuple[int, datetime | None]]] = {}
+        self._field_stamps: dict[str, dict[str, FieldStamp]] = {}
         self._pending_expiry: asyncio.TimerHandle | None = None
         self.push: KumoCloudPush | None = None
 
@@ -119,9 +142,12 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
             serial, command = key
             if serial != device_serial:
                 continue
-            if fields is not None and command not in fields:
-                if command != "operationMode" or "power" not in fields:
-                    continue
+            if (
+                fields is not None
+                and command not in fields
+                and (command != "operationMode" or "power" not in fields)
+            ):
+                continue
             actual = device_detail.get(command)
             if command == "operationMode":
                 if actual in ("autoHeat", "autoCool"):
@@ -219,7 +245,7 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
                     )
                 else:
                     devices[serial] = detail = self._accept_read(
-                        serial, detail, revisions[serial], started[serial]
+                        serial, detail, started[serial]
                     )
                     self._process_pending_commands(serial, detail)
 
@@ -259,9 +285,7 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
             if revision != self.device_revisions.get(device_serial):
                 return
             self.device_update_success[device_serial] = bool(device_detail)
-            device_detail = self._accept_read(
-                device_serial, device_detail, revision, started
-            )
+            device_detail = self._accept_read(device_serial, device_detail, started)
 
             # Process pending commands for the device
             self._process_pending_commands(device_serial, device_detail)
@@ -329,33 +353,24 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
         self,
         device_serial: str,
         device_detail: dict[str, Any],
-        revision: int,
         started: datetime,
     ) -> dict[str, Any]:
-        """Keep pushed values that are newer than a read started before them."""
-        pushed = self._pushed.pop(device_serial, {})
+        """Keep each held value that is newer than the read's."""
         if not device_detail:
             return device_detail
-        # updatedAt can lag a setting change by minutes, so the read also
-        # counts as current from the moment it started.
-        updated = _parse_updated_at(device_detail.get("updatedAt"))
-        read_at = max(updated, started) if updated else started
+        stamp = FieldStamp(_parse_updated_at(device_detail.get("updatedAt")), started)
         current = self.devices.get(device_serial, {})
-        previous = self._field_times.get(device_serial, {})
+        held = self._field_stamps.get(device_serial, {})
         merged = dict(device_detail)
-        times = dict.fromkeys(merged, read_at)
-        for field, (seen_revision, pushed_at) in pushed.items():
-            if seen_revision < revision or field not in current:
-                continue  # The read started after this push.
-            if pushed_at and read_at > pushed_at:
-                continue  # The read saw a later state than the push.
-            merged[field] = current[field]
-            times.pop(field, None)
-            if field in previous:
-                times[field] = previous[field]
-        self._field_times[device_serial] = {
-            field: when for field, when in times.items() if when
-        }
+        stamps = {}
+        for field in merged:
+            previous = held.get(field)
+            if previous and field in current and not stamp.supersedes(previous):
+                merged[field] = current[field]
+                stamps[field] = previous
+            else:
+                stamps[field] = stamp
+        self._field_stamps[device_serial] = stamps
         return merged
 
     def apply_push_update(
@@ -374,25 +389,20 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
         if not current or not changes:
             return False
 
-        when = _parse_updated_at(changes.get("updatedAt")) or sent_at
-        times = self._field_times.setdefault(device_serial, {})
-        if when is not None:
-            stale = [f for f in changes if f in times and when < times[f]]
-            if stale:
-                _LOGGER.debug("Ignoring stale %s for %s", stale, device_serial)
-                changes = {f: v for f, v in changes.items() if f not in stale}
-                if not changes:
-                    return False
+        stamp = FieldStamp(
+            _parse_updated_at(changes.get("updatedAt")), sent_at or dt_util.utcnow()
+        )
+        held = self._field_stamps.setdefault(device_serial, {})
+        stale = [f for f in changes if f in held and not stamp.supersedes(held[f])]
+        if stale:
+            _LOGGER.debug("Ignoring stale %s for %s", stale, device_serial)
+            changes = {f: v for f, v in changes.items() if f not in stale}
+            if not changes:
+                return False
 
-        # A read already in flight keeps these fields unless it saw later data.
-        revision = self.device_revisions.get(device_serial, 0)
-        pushed = self._pushed.setdefault(device_serial, {})
+        # A read already in flight compares its own stamp with these.
         for field in changes:
-            pushed[field] = (revision, when)
-            if when is not None:
-                times[field] = when
-            else:
-                times.pop(field, None)
+            held[field] = stamp
 
         device_detail = {**current, **changes}
         self._process_pending_commands(device_serial, device_detail, changes)
