@@ -24,9 +24,11 @@ class SetupTests(HATestCase):
                 "site_id": "site-a",
                 "access_token": "old-access",
                 "refresh_token": "old-refresh",
-            }
+            },
+            async_on_unload=Mock(),
         )
         self.coordinator = SimpleNamespace(async_config_entry_first_refresh=AsyncMock())
+        self.push = Mock()
 
     async def setup_entry(self):
         def persist(entry, *, data):
@@ -52,7 +54,11 @@ class SetupTests(HATestCase):
             patch.object(
                 self.hass.config_entries, "async_forward_entry_setups", new=AsyncMock()
             ),
+            patch(
+                "custom_components.kumo_cloud.KumoCloudPush", return_value=self.push
+            ) as push_class,
         ):
+            self.push_class = push_class
             await async_setup_entry(self.hass, self.entry)
             return update
 
@@ -127,3 +133,20 @@ class SetupTests(HATestCase):
                     await api.get_sites()
                 self.assertEqual(self.entry.data["access_token"], pair["access"])
                 self.assertEqual(self.entry.data["refresh_token"], pair["refresh"])
+
+    async def test_push_starts_after_setup_and_stops_on_unload(self):
+        self.session.get.return_value = http.Response()
+        await self.setup_entry()
+        self.push_class.assert_called_once_with(
+            self.hass, self.coordinator.api, self.coordinator
+        )
+        self.assertIs(self.coordinator.push, self.push)
+        self.push.start.assert_called_once_with()
+        self.entry.async_on_unload.assert_called_once_with(self.push.async_stop)
+
+    async def test_failed_setup_never_starts_push(self):
+        self.session.get.return_value = http.Response(401)
+        self.session.post.return_value = http.Response(403)
+        with self.assertRaises(ConfigEntryAuthFailed):
+            await self.setup_entry()
+        self.push_class.assert_not_called()

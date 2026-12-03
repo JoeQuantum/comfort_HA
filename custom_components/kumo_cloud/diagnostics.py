@@ -90,6 +90,7 @@ async def async_get_config_entry_diagnostics(
             "device_statuses": coordinator.device_statuses,
             "wireless_sensors": coordinator.wireless_sensors,
             "zone_notifications": coordinator.zone_notifications,
+            "push": coordinator.push.diagnostics if coordinator.push else None,
         },
         _identifiers(coordinator),
     )

@@ -118,6 +118,18 @@ class KumoCloudAPI:
         except Exception as err:
             raise KumoCloudConnectionError(f"Unexpected error: {err}") from err
 
+    @property
+    def token_generation(self) -> int:
+        """Count of stored token pairs; a rejected token names its generation."""
+        return self._token_generation
+
+    async def async_get_access_token(self) -> str:
+        """Return a current access token, refreshing it first when it is near expiry."""
+        await self._ensure_token_valid()
+        if not self.access_token:
+            raise KumoCloudAuthError("No access token available")
+        return self.access_token
+
     async def refresh_access_token(self, *, generation: int | None = None) -> None:
         """Refresh once for concurrent callers using the same token generation."""
         if generation is None:

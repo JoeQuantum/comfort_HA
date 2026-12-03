@@ -21,6 +21,8 @@ wireless-sensor entities.
 - Mitsubishi-accurate Fahrenheit/Celsius conversion (no setpoint drift)
 - `HVACAction.IDLE` reported when a zone is at setpoint, so tiles, energy
   dashboards, and automations don't see a unit as always heating/cooling
+- Live updates over the Comfort cloud's push channel (Socket.IO), the same one
+  the Comfort app uses, with the one-minute poll kept as the fallback
 - Command caching to prevent state bouncing while the cloud API catches up
   (the API can lag the actual device by up to a minute)
 - Automatic token refresh, rate-limit handling with exponential backoff,
@@ -110,6 +112,31 @@ Missing, invalid, timezone-less, or future timestamps cannot override an
 offline flag. With normal one-minute polling, expiration is reflected on
 the next poll. This is a bounded cloud-telemetry heuristic, not a direct
 network reachability check.
+
+### Live updates
+
+After setup, the integration also connects to the Comfort cloud's Socket.IO
+service, the push channel the Comfort app uses, and subscribes to each polled
+unit. Device changes (room temperature, setpoints, mode, fan, vane and the
+connection flag) then reach Home Assistant within seconds instead of at the next
+poll, and a pushed reading that matches a pending command confirms it.
+
+The one-minute poll keeps running unchanged and stays the source of truth:
+
+- A push only updates a unit that already has polled data, and it never makes
+  an entity available on its own. Availability still follows the poll (see
+  Availability above); a failed poll makes entities unavailable even while
+  pushes arrive.
+- A pushed reading older than the polled one (by `updatedAt`), or older than the
+  last applied push (by the event's send time), is ignored. A push supersedes a
+  poll or command readback that started before it. A `null` pushed value never
+  replaces a polled one.
+- When the socket drops or cannot connect, the integration reconnects with
+  backoff from 2 s up to 60 s, and the poll alone keeps entities current in
+  the meantime. A token the socket rejects gets one shared refresh; an account
+  that needs reauthentication waits for the poll's reauthentication flow.
+
+Download Diagnostics shows the push connection state and event count.
 
 ### HVAC idle inference
 
@@ -257,6 +284,7 @@ simultaneously without conflict.
 ### Patterns adapted from sibling projects
 
 - [dlarrick/hass-kumo](https://github.com/dlarrick/hass-kumo) — Diagnostics support, last-HVAC-mode memory pattern, DHCP MAC prefixes, pre-commit configuration, temperature-module extraction.
+- [EnumC/ha_kumo_ws](https://github.com/EnumC/ha_kumo_ws) (MIT) — Kumo Cloud Socket.IO endpoint, subscription events, and the reconnect and token-rejection handling used for live updates.
 - HA Core [mitsubishi_comfort](https://github.com/home-assistant/core/tree/dev/homeassistant/components/mitsubishi_comfort) (by [@nikolairahimi](https://github.com/nikolairahimi)) — `KumoCloudEntity` base class, `ConfigEntry.runtime_data` migration, `hvac_action` lookup-table style.
 
 ## License
