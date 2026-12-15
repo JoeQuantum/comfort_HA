@@ -1,5 +1,28 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- While an adapter reconnects, the cloud can serve a placeholder record with
+  `operationMode`, `fanSpeed` and `airDirection` set to `"unset"` and
+  `roomTemp` 0. The thermostat showed the unit off at 32 °F for that poll.
+  Placeholder fields now keep the last real value, or read as unknown when
+  there is none, in polls, command readbacks and pushes, and the zone list's
+  copy (read by the temperature sensor) follows the accepted values. An
+  operation mode the integration does not know reads as unknown instead of
+  off, and turning the unit on never sends such a mode back.
+- Copying device values into the zone list's adapter skips fields the record
+  does not carry. Writing `None` for them blanked adapter values such as
+  humidity after a command readback or push until the next poll.
+- Turning on a unit whose reported mode is `autoHeat` or `autoCool` sends
+  `auto`. Those are what auto is doing, not modes to set; sending one back
+  left the command pending, since the readback reports it as `auto`.
+
+### Validation
+
+- 140 regression tests pass on Home Assistant 2026.10.4 and 2026.11.3.
+
 ## [1.4.3] - 2026-12-01
 
 ### Fixed
