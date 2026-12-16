@@ -23,6 +23,8 @@ from .const import (
     DEFAULT_SCAN_INTERVAL,
     DEVICE_TELEMETRY_MAX_AGE,
     DOMAIN,
+    PLACEHOLDER_FIELDS,
+    PLACEHOLDER_VALUE,
 )
 
 if TYPE_CHECKING:
@@ -78,6 +80,45 @@ def _parse_updated_at(value: Any) -> datetime | None:
     if updated is None or updated.tzinfo is None:
         return None
     return updated
+
+
+def _placeholders(record: dict[str, Any]) -> set[str]:
+    """Fields of a device record that are cloud placeholders, not readings."""
+    fields = {f for f in PLACEHOLDER_FIELDS if record.get(f) == PLACEHOLDER_VALUE}
+    # In a placeholder record roomTemp 0 is not a reading either. A unit
+    # without vanes may report airDirection "unset" on every read, so that
+    # alone never touches roomTemp, and only a placeholder operationMode
+    # makes a nonzero roomTemp suspect.
+    if "operationMode" in fields or (
+        "fanSpeed" in fields and record.get("roomTemp") == 0
+    ):
+        fields.add("roomTemp")
+    return fields
+
+
+# Device fields mirrored into the zone list's adapter, which some entities read.
+_ADAPTER_FIELDS = (
+    "roomTemp",
+    "operationMode",
+    "power",
+    "fanSpeed",
+    "airDirection",
+    "spCool",
+    "spHeat",
+    "humidity",
+)
+
+
+def _sync_adapter(
+    zones: list[dict[str, Any]], device_serial: str, device_detail: dict[str, Any]
+) -> None:
+    """Copy a unit's accepted device values into its zone's adapter."""
+    for zone in zones:
+        if zone.get("adapter") and zone["adapter"]["deviceSerial"] == device_serial:
+            zone["adapter"].update(
+                {f: device_detail[f] for f in _ADAPTER_FIELDS if f in device_detail}
+            )
+            break
 
 
 class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
@@ -248,6 +289,9 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
                         serial, detail, started[serial]
                     )
                     self._process_pending_commands(serial, detail)
+                # The zone list can carry the placeholder the record replaced.
+                if devices[serial]:
+                    _sync_adapter(zones, serial, devices[serial])
 
             # Store the data for access by entities
             self.zones = zones
@@ -318,22 +362,7 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
         self.devices[device_serial] = device_detail
 
         # Also update the zone data if it contains the same info
-        for zone in self.zones:
-            if zone.get("adapter") and zone["adapter"]["deviceSerial"] == device_serial:
-                # Update adapter data with fresh device data
-                zone["adapter"].update(
-                    {
-                        "roomTemp": device_detail.get("roomTemp"),
-                        "operationMode": device_detail.get("operationMode"),
-                        "power": device_detail.get("power"),
-                        "fanSpeed": device_detail.get("fanSpeed"),
-                        "airDirection": device_detail.get("airDirection"),
-                        "spCool": device_detail.get("spCool"),
-                        "spHeat": device_detail.get("spHeat"),
-                        "humidity": device_detail.get("humidity"),
-                    }
-                )
-                break
+        _sync_adapter(self.zones, device_serial, device_detail)
 
         # Update the coordinator's data dict
         self.data = {
@@ -355,7 +384,10 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
         device_detail: dict[str, Any],
         started: datetime,
     ) -> dict[str, Any]:
-        """Keep each held value that is newer than the read's."""
+        """Keep each held value that is newer than the read's.
+
+        A placeholder field keeps the held value, or None (unknown) without one.
+        """
         if not device_detail:
             return device_detail
         stamp = FieldStamp(_parse_updated_at(device_detail.get("updatedAt")), started)
@@ -363,9 +395,20 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
         held = self._field_stamps.get(device_serial, {})
         merged = dict(device_detail)
         stamps = {}
+        placeholders = _placeholders(device_detail)
+        if placeholders:
+            _LOGGER.debug(
+                "Keeping held %s for %s over a placeholder record",
+                sorted(placeholders),
+                device_serial,
+            )
         for field in merged:
             previous = held.get(field)
-            if previous and field in current and not stamp.supersedes(previous):
+            if field in placeholders:
+                merged[field] = current.get(field)
+                if previous:
+                    stamps[field] = previous
+            elif previous and field in current and not stamp.supersedes(previous):
                 merged[field] = current[field]
                 stamps[field] = previous
             else:
@@ -383,11 +426,22 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
 
         A push needs a read baseline and never decides availability by
         itself: entities still require the last poll to have succeeded.
-        Each field is dropped when the held value is newer than the push.
+        Each field is dropped when the held value is newer than the push, and
+        so is each placeholder field.
         """
         current = self.devices.get(device_serial)
         if not current or not changes:
             return False
+        placeholders = _placeholders(changes)
+        if placeholders:
+            _LOGGER.debug(
+                "Ignoring pushed placeholder %s for %s",
+                sorted(placeholders),
+                device_serial,
+            )
+            changes = {f: v for f, v in changes.items() if f not in placeholders}
+            if not changes:
+                return False
 
         stamp = FieldStamp(
             _parse_updated_at(changes.get("updatedAt")), sent_at or dt_util.utcnow()
