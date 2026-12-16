@@ -16,6 +16,7 @@ from custom_components.kumo_cloud.coordinator import (
     KumoCloudDataUpdateCoordinator,
     KumoCloudDevice,
 )
+from custom_components.kumo_cloud.pending import PendingCommand
 
 PROFILE = {
     "hasModeHeat": True,
@@ -41,6 +42,15 @@ def detail(**changes):
         "fanSpeed": "auto",
         **changes,
     }
+
+
+def accept(coordinator, serial, **commands):
+    """Queue commands as if the cloud had just accepted them."""
+    command = PendingCommand(commands)
+    command.accept(coordinator.hass.loop.time())
+    coordinator.pending.setdefault(serial, []).append(command)
+    coordinator._reschedule_window(serial)
+    return command
 
 
 class HATestCase(IsolatedAsyncioTestCase):

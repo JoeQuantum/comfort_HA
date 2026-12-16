@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase, TestCase
 from unittest.mock import AsyncMock, patch
 
+from helpers import accept
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import frame
 from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
@@ -211,9 +212,9 @@ class CoordinatorAvailabilityTests(IsolatedAsyncioTestCase):
         await self.coordinator.async_refresh()
         self.assertIs(self.entity_a.available, True)
 
-    async def test_partial_device_failure_does_not_hide_behind_cached_commands(self):
+    async def test_partial_device_failure_does_not_hide_behind_pending_commands(self):
         await self.coordinator.async_refresh()
-        self.coordinator.cache_command("unit-a", "spHeat", 22)
+        accept(self.coordinator, "unit-a", spHeat=22)
 
         def respond(serial):
             if serial == "unit-a":
@@ -230,8 +231,8 @@ class CoordinatorAvailabilityTests(IsolatedAsyncioTestCase):
         await self.coordinator.async_refresh()
         self.assertIs(self.entity_a.available, True)
 
-    async def test_empty_device_response_is_not_restored_by_cached_commands(self):
-        self.coordinator.cache_command("unit-a", "spHeat", 22)
+    async def test_empty_device_response_is_not_restored_by_pending_commands(self):
+        accept(self.coordinator, "unit-a", spHeat=22)
         self.api.get_device_details.side_effect = lambda serial: (
             {} if serial == "unit-a" else detail(serial)
         )
@@ -280,9 +281,9 @@ class CoordinatorAvailabilityTests(IsolatedAsyncioTestCase):
         await self.coordinator.async_refresh_device("unit-a")
         self.assertIs(self.entity_a.available, True)
 
-    async def test_empty_direct_refresh_is_not_restored_by_cached_commands(self):
+    async def test_empty_direct_refresh_is_not_restored_by_pending_commands(self):
         await self.coordinator.async_refresh()
-        self.coordinator.cache_command("unit-a", "spHeat", 22)
+        accept(self.coordinator, "unit-a", spHeat=22)
         self.api.get_device_details.side_effect = None
         self.api.get_device_details.return_value = {}
         await self.coordinator.async_refresh_device("unit-a")
@@ -298,7 +299,7 @@ class CoordinatorAvailabilityTests(IsolatedAsyncioTestCase):
 
     async def test_invalid_timestamps_do_not_break_pending_command_processing(self):
         await self.coordinator.async_refresh()
-        self.coordinator.cache_command("unit-a", "spHeat", 22)
+        accept(self.coordinator, "unit-a", spHeat=22)
         for updated_at in [
             None,
             "bad-date",
@@ -314,14 +315,14 @@ class CoordinatorAvailabilityTests(IsolatedAsyncioTestCase):
                 await self.coordinator.async_refresh()
                 self.assertTrue(self.coordinator.last_update_success)
                 self.assertIs(self.entity_a.available, False)
-                self.assertIn(("unit-a", "spHeat"), self.coordinator.cached_commands)
+                self.assertIn("spHeat", self.coordinator.pending_commands("unit-a"))
 
-    async def test_fresh_confirmed_telemetry_still_culls_cached_commands(self):
+    async def test_fresh_confirmed_telemetry_still_clears_pending_commands(self):
         await self.coordinator.async_refresh()
-        self.coordinator.cache_command("unit-a", "spHeat", 22)
+        accept(self.coordinator, "unit-a", spHeat=22)
         self.api.get_device_details.side_effect = lambda serial: detail(
             serial, spHeat=22
         )
         await self.coordinator.async_refresh()
-        self.assertNotIn(("unit-a", "spHeat"), self.coordinator.cached_commands)
+        self.assertNotIn("spHeat", self.coordinator.pending_commands("unit-a"))
         self.assertIs(self.entity_a.available, True)

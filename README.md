@@ -119,7 +119,8 @@ After setup, the integration also connects to the Comfort cloud's Socket.IO
 service, the push channel the Comfort app uses, and subscribes to each polled
 unit. Device changes (room temperature, setpoints, mode, fan, vane and the
 connection flag) then reach Home Assistant within seconds instead of at the next
-poll, and a pushed reading that matches a pending command confirms it.
+poll. A push updates the reading but never clears a pending command; only a
+read does (see Command caching below).
 
 The one-minute poll keeps running unchanged and stays the source of truth:
 
@@ -154,14 +155,40 @@ of power.
 
 ### Command caching
 
-The Comfort cloud API can take up to a minute to reflect a command. After the
-cloud accepts a setting, the climate entity displays it while waiting for a
-matching device reading. Pending settings are kept separately from telemetry
-and expire after two minutes, even if `updatedAt` is missing or malformed.
-Rejected commands do not become pending state, and a timed-out command is not
-automatically resent because the cloud may already have accepted it.
-Overlapping polls and command readbacks use a shared request sequence so an
-older response cannot overwrite newer readings or availability.
+The Comfort cloud API can take up to a minute to reflect a command. The climate
+entity shows a requested setting as soon as the service call starts, and holds
+it until a successful device read (a poll or a command readback) started after
+the cloud accepted it shows it. Pending settings are kept separately from
+telemetry:
+
+- A setting the cloud refuses is dropped immediately, and the call raises.
+- Each accepted command has its own window of five poll intervals (5 minutes)
+  from its acceptance, even if `updatedAt` is missing or malformed. When it
+  ends, a full poll starts, and the command is dropped when that poll
+  finishes, shown or not, whether the poll succeeded or failed (a slow poll
+  with retries can take minutes). A successful read started after the window
+  ended drops it together with the commands behind it that the read shows.
+  Windows ending within 10 seconds of each other share one read.
+- Only a read clears a setting, in the order the settings were sent, and a
+  read started before a command was accepted never clears it. A push showing
+  the value does not, so a poll lagging behind the push cannot bring the old
+  value back.
+- A call that keeps the other setpoint (or both, on a mode change) copies the
+  values shown, which can include a setting another call has not had accepted
+  yet. If that other call is then refused, the later call still sends the
+  copied value. Copying only accepted values would send old setpoints in the
+  common case of setting a temperature and then the mode right after.
+- A timed-out command is not automatically resent, because the cloud may
+  already have accepted it. A service call cancelled while its command is out
+  keeps the setting shown until a read or the window settles it.
+
+Commands to one unit go out one at a time, at least 5 seconds apart, because
+the cloud can drop or reorder commands sent to the same unit in quick
+succession. A second command within 5 seconds waits out the rest of the gap;
+commands queued behind it go out together, the later value winning per setting.
+Commands to other units are not held up. Overlapping polls and command
+readbacks use a shared request sequence so an older response cannot overwrite
+newer readings or availability.
 
 Combined `climate.set_temperature` calls validate the requested HVAC mode and
 temperature together, then submit one command. For example, a call with
