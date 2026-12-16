@@ -1,5 +1,54 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- **Commands to one unit are spaced at least 5 seconds apart.** The cloud
+  can drop or reorder commands sent to the same unit in quick succession,
+  such as a scheduler setting the mode and then the setpoints. The cost: a
+  second command to the same unit within 5 seconds waits out the rest of the
+  gap before it is sent. Commands to other units are not held up (the climate
+  platform no longer limits service calls to one at a time; the coordinator
+  serializes and spaces them per unit), and the new value shows in Home
+  Assistant immediately, before the wait.
+- **A requested setting shows immediately and is held until a read shows it.**
+  The value appears as soon as the service call starts, before the cloud
+  accepts it, and goes away if the cloud refuses it. Once accepted, each
+  command is held until a successful device read (a poll or a command
+  readback) started after the cloud accepted it shows it, or until 5 minutes
+  (five poll intervals) after its own acceptance. Then a full poll starts, and
+  the command is dropped when that poll finishes, shown or not, whether it
+  succeeded or failed (a slow poll with retries can take minutes). A
+  successful read started after the window ended drops it in the same step as
+  the commands behind it that the read shows. Windows ending within 10 seconds
+  of each other share that read, so a mode change and the setpoints sent 5
+  seconds later cost one read. This replaces the 2-minute expiry per setting,
+  which dropped a setting without reading the unit again.
+- **Only a read clears a pending setting.** A push that shows the requested
+  value updates the reading but no longer clears the pending setting: a poll
+  that lags behind the push would otherwise bring the old value back. A read
+  clears settings in the order they were sent, so a stale report from before
+  set-A-then-set-B does not clear B (unless B sets the same setting back to
+  the value the unit already reported), and a read started before a command
+  was accepted never clears that command.
+- **Commands queued behind a send go out together** in the next send to that
+  unit, the later value winning per setting. A refused send raises in every
+  service call whose settings it carried. A call cancelled while its command
+  is out keeps the setting shown (the cloud may have received it); a call
+  cancelled before its command is sent sends nothing and takes no other call's
+  settings with it. A unit removed from the account while its command waited
+  fails that call instead of sending nothing.
+
+### Validation
+
+- 180 regression tests pass on Home Assistant 2026.10.4 and 2026.11.3,
+  including 52 new tests for the per-unit command queue, the send gap, the
+  per-command window, which reads may clear a command, and how a report shows
+  a command. One test runs two units' service calls through the climate
+  platform's call limit and checks that one unit's gap does not hold up the
+  other.
+
 ## [1.4.3] - 2026-12-01
 
 ### Fixed

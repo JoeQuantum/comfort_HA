@@ -146,9 +146,9 @@ _DELTA_MODE_ACTIONS: dict[str, tuple[HVACAction, str, int]] = {
     ),
 }
 
-# Throttle service calls so a Lovelace card mashing set_temperature does
-# not pile up concurrent requests against the cloud API.
-PARALLEL_UPDATES = 1
+# No platform-wide limit: commands are serialized and spaced per unit by the
+# coordinator, so a command to one unit never waits for another unit's gap.
+PARALLEL_UPDATES = 0
 
 
 async def async_setup_entry(
@@ -466,7 +466,7 @@ class KumoCloudClimate(KumoCloudEntity, ClimateEntity):
     # ---- Commands -----------------------------------------------------------
 
     async def _send_command_and_refresh(self, commands: dict[str, Any]) -> None:
-        """Send command, cache it to prevent bounce, and refresh."""
+        """Send a command; it shows immediately and is held until a read shows it."""
         _LOGGER.debug(
             "HA sending command to %s: %s", self.device.device_serial, commands
         )

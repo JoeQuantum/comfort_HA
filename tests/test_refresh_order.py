@@ -37,13 +37,15 @@ class RefreshOrderTests(IntegrationTestCase):
                 await self.coordinator.async_refresh()
                 expected_device = self.device.device_data.copy()
                 expected_adapter = self.device.zone_data["adapter"].copy()
-                expected_pending = self.coordinator.cached_commands.copy()
+                expected_pending = self.coordinator.pending_commands("unit-a")
                 self.assertEqual(self.entity.available, not newer_fails)
                 release.set()
                 await asyncio.wait_for(command, timeout=2)
                 self.assertEqual(self.device.device_data, expected_device)
                 self.assertEqual(self.device.zone_data["adapter"], expected_adapter)
-                self.assertEqual(self.coordinator.cached_commands, expected_pending)
+                self.assertEqual(
+                    self.coordinator.pending_commands("unit-a"), expected_pending
+                )
                 self.assertEqual(self.entity.available, not newer_fails)
                 if not newer_fails:
                     self.assertEqual(self.entity.native_target_temperature, 72)

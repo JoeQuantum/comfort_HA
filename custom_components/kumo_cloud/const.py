@@ -28,8 +28,23 @@ OPERATION_MODE_AUTO_HEAT = "autoHeat"
 # Coordinator polling
 DEFAULT_SCAN_INTERVAL = 60
 
-# Optimistic settings expire after two normal polls, even without updatedAt.
-COMMAND_CACHE_TTL = 2 * DEFAULT_SCAN_INTERVAL
+# A command the cloud accepted is shown until a read shows it, or until this
+# long after the cloud accepted that command. Then a full poll starts, and the
+# command is dropped when that poll finishes, whether it succeeded or failed (a
+# slow poll with retries can take minutes). Each command has its own window:
+# a later command does not extend an earlier one's. A command not sent yet is
+# never dropped by the window. The cloud reports a command a poll or more after
+# accepting it.
+PENDING_WINDOW = 5 * DEFAULT_SCAN_INTERVAL
+
+# Windows ending this close together end with one read. Sends to a unit are
+# MIN_SEND_GAP apart, so a mode change and the setpoints sent after it end with
+# one read, not two; a command's window ends at most this much early.
+WINDOW_SLACK = 10.0
+
+# Sends to one unit are at least this many seconds apart: the cloud may drop
+# rapid commands or apply them out of order.
+MIN_SEND_GAP = 5.0
 
 # A false connection flag may be overridden by device telemetry for at most
 # five normal polling intervals. Re-reading the same cloud snapshot does not

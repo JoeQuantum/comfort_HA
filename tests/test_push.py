@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
-from helpers import IntegrationTestCase, detail
+from helpers import IntegrationTestCase, accept, detail
 from socketio.exceptions import ConnectionError as SocketConnectionError
 
 from custom_components.kumo_cloud.api import (
@@ -206,10 +206,14 @@ class PushTests(IntegrationTestCase):
         self.assertEqual(self.device.device_data["roomTemp"], 19)
         self.assertTrue(self.entity.available)
 
-    async def test_push_confirms_a_pending_command(self):
+    async def test_push_does_not_confirm_a_pending_command(self):
+        """Only a read clears a command (see the lagging-read test below)."""
         await self.start()
-        self.coordinator.cache_command("unit-a", "spCool", 22.5)
+        accept(self.coordinator, "unit-a", spCool=22.5)
         await self.update(spCool=22.5)
+        self.assertEqual(self.coordinator.pending_commands("unit-a"), {"spCool": 22.5})
+        self.api.get_device_details.side_effect = lambda _: detail(spCool=22.5)
+        await self.coordinator.async_refresh_device("unit-a")
         self.assertEqual(self.coordinator.pending_commands("unit-a"), {})
 
     async def test_status_event_feeds_existing_offline_detection(self):
@@ -458,20 +462,50 @@ class PushTests(IntegrationTestCase):
         self.assertEqual(self.device.device_data["roomTemp"], 19)
         self.assertEqual(self.device.device_data["fanSpeed"], "high")
 
-    async def test_partial_push_confirms_only_fields_it_carries(self):
+    async def test_lagging_read_after_a_push_still_shows_the_command(self):
+        """A push showing the command must not clear it: the next read can lag."""
         await self.start()
-        # The polled spCool already equals the request, but no reading has
-        # confirmed it since the command was accepted.
-        self.coordinator.cache_command("unit-a", "spCool", 25)
-        self.coordinator.cache_command("unit-a", "operationMode", "cool")
-        await self.update(roomTemp=21)
-        self.assertEqual(
-            self.coordinator.pending_commands("unit-a"),
-            {"spCool": 25, "operationMode": "cool"},
+        accept(self.coordinator, "unit-a", spCool=22.5)
+        await self.update(spCool=22.5)
+        # The read started after the push but returns the older record.
+        self.api.get_device_details.side_effect = lambda _: detail(
+            spCool=25, updatedAt=self.polled
         )
-        # power reports on operationMode, so it confirms the mode request.
-        await self.update(power=1)
-        self.assertEqual(self.coordinator.pending_commands("unit-a"), {"spCool": 25})
+        await self.coordinator.async_refresh()
+        self.assertEqual(self.device.device_data["spCool"], 25)
+        self.assertEqual(self.entity.native_target_temperature, 72)
+
+    async def test_read_showing_a_command_does_not_clear_it_over_a_newer_push(self):
+        """The read shows the command, but a push newer than the read is kept:
+        cleared, the pushed value would show with nothing pending over it."""
+        await self.start()
+        accept(self.coordinator, "unit-a", spCool=22.5)
+        readback, release = await self.slow_read(
+            lambda: self.coordinator.async_refresh_device("unit-a"),
+            spCool=22.5,
+            updatedAt=self.polled,
+        )
+        await self.update(spCool=23)
+        release.set()
+        await asyncio.wait_for(readback, timeout=2)
+        self.assertEqual(self.device.device_data["spCool"], 23)
+        self.assertEqual(self.coordinator.pending_commands("unit-a"), {"spCool": 22.5})
+
+    async def test_kept_push_showing_a_command_does_not_let_a_read_clear_it(self):
+        """The record kept shows the command only because of a push: the read
+        itself does not show it, so the command stays."""
+        await self.start()
+        accept(self.coordinator, "unit-a", spCool=22.5)
+        readback, release = await self.slow_read(
+            lambda: self.coordinator.async_refresh_device("unit-a"),
+            spCool=25,
+            updatedAt=self.polled,
+        )
+        await self.update(spCool=22.5)
+        release.set()
+        await asyncio.wait_for(readback, timeout=2)
+        self.assertEqual(self.device.device_data["spCool"], 22.5)
+        self.assertEqual(self.coordinator.pending_commands("unit-a"), {"spCool": 22.5})
 
     async def test_failed_device_read_keeps_the_subscription(self):
         await self.start()
