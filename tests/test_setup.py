@@ -25,7 +25,7 @@ class SetupTests(HATestCase):
                 "access_token": "old-access",
                 "refresh_token": "old-refresh",
             },
-            async_on_unload=Mock(), options={},
+            async_on_unload=Mock(), add_update_listener=Mock(), options={}, entry_id="example",
         )
         self.coordinator = SimpleNamespace(async_config_entry_first_refresh=AsyncMock())
         self.push = Mock()
@@ -163,7 +163,7 @@ class SetupTests(HATestCase):
         )
         self.assertIs(self.coordinator.push, self.push)
         self.push.start.assert_called_once_with()
-        self.entry.async_on_unload.assert_called_once_with(self.push.async_stop)
+        self.entry.async_on_unload.assert_any_call(self.push.async_stop)
 
     async def test_failed_setup_never_starts_push(self):
         self.session.get.return_value = http.Response(401)
@@ -188,3 +188,14 @@ class SetupTests(HATestCase):
                 await async_unload_entry(self.hass, self.entry)
                 unload.assert_awaited_once_with(self.entry, expected)
         self.session.post.assert_not_called()
+
+    async def test_token_updates_do_not_reload_options(self):
+        self.session.get.return_value = http.Response()
+        await self.setup_entry()
+        listener = self.entry.add_update_listener.call_args.args[0]
+        with patch.object(self.hass.config_entries, "async_reload", new=AsyncMock()) as reload:
+            await listener(self.hass, self.entry)
+            reload.assert_not_called()
+            self.entry.options = {"sensors_only": True}
+            await listener(self.hass, self.entry)
+            reload.assert_awaited_once_with("example")
