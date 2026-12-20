@@ -201,3 +201,103 @@ class CommandCacheTests(IntegrationTestCase):
         await poll
         self.assertEqual(self.device.device_data["spCool"], 22.5)
         self.assertEqual(self.entity.native_target_temperature, 72)
+
+    async def test_removal_clears_pending_target_before_unit_returns(self):
+        """A mode change must not copy a target from a previous site membership."""
+        self.api.get_device_details.side_effect = lambda _: detail(
+            operationMode="heat", spHeat=19
+        )
+        zones = self.api.get_zones.side_effect
+        await self.coordinator.async_refresh()
+        await self.send({"spHeat": 24})
+        self.assertEqual(self.coordinator.pending_commands("unit-a"), {"spHeat": 24})
+
+        self.api.get_zones.side_effect = lambda _: []
+        await self.coordinator.async_refresh()
+        self.assertNotIn("unit-a", self.coordinator.devices)
+        self.api.get_zones.side_effect = zones
+        await self.coordinator.async_refresh()
+        with patch(
+            "custom_components.kumo_cloud.coordinator.asyncio.sleep", new=AsyncMock()
+        ):
+            await self.entity.async_set_hvac_mode(HVACMode.HEAT)
+        self.assertEqual(self.api.send_command.await_args.args[1]["spHeat"], 19)
+        self.assertEqual(self.coordinator.pending_commands("unit-a"), {})
+
+    async def test_removal_disarms_expiry_and_preserves_other_units(self):
+        self.api.get_zones.side_effect = lambda _: [
+            {"id": f"zone-{serial}", "adapter": detail(deviceSerial=serial)}
+            for serial in ("unit-a", "unit-b")
+        ]
+        self.api.get_device_details.side_effect = lambda serial: detail(deviceSerial=serial)
+        await self.coordinator.async_refresh()
+        self.coordinator.cache_command("unit-a", "spHeat", 24)
+        self.coordinator.cache_command("unit-b", "spCool", 23)
+        self.api.get_zones.side_effect = KumoCloudConnectionError("offline")
+        await self.coordinator.async_refresh()
+        self.assertEqual(self.coordinator.pending_commands("unit-a"), {"spHeat": 24})
+
+        self.api.get_zones.side_effect = lambda _: [
+            {"id": "zone-b", "adapter": detail(deviceSerial="unit-b")}
+        ]
+        self.api.get_device_details.side_effect = TimeoutError
+        await self.coordinator.async_refresh()
+        self.assertEqual(self.coordinator.pending_commands("unit-a"), {})
+        self.assertEqual(self.coordinator.pending_commands("unit-b"), {"spCool": 23})
+        timer = self.coordinator._pending_expiry
+        self.api.get_zones.side_effect = lambda _: []
+        await self.coordinator.async_refresh()
+        self.assertTrue(timer.cancelled())
+        self.assertIsNone(self.coordinator._pending_expiry)
+
+    async def test_removal_invalidates_queued_writes_and_late_acceptance(self):
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        async def slow_send(*_):
+            entered.set()
+            await release.wait()
+
+        self.api.send_command.side_effect = slow_send
+        zones = self.api.get_zones.side_effect
+        first = asyncio.create_task(self.device.send_command({"spHeat": 24}))
+        await asyncio.wait_for(entered.wait(), 1)
+        queued = asyncio.create_task(self.device.send_command({"spHeat": 23}))
+        await asyncio.sleep(0)
+        with patch(
+            "custom_components.kumo_cloud.coordinator.asyncio.sleep", new=AsyncMock()
+        ):
+            try:
+                self.api.get_zones.side_effect = lambda _: []
+                await self.coordinator.async_refresh()
+                self.api.get_zones.side_effect = zones
+                await self.coordinator.async_refresh()
+            finally:
+                release.set()
+                results = await asyncio.gather(first, queued, return_exceptions=True)
+        self.assertIsNone(results[0])
+        self.assertIsInstance(results[1], KumoCloudConnectionError)
+        self.api.send_command.assert_awaited_once()
+        self.assertEqual(self.coordinator.pending_commands("unit-a"), {})
+        await self.send({"spHeat": 22})
+        self.api.send_command.assert_awaited_with("unit-a", {"spHeat": 22})
+        self.assertEqual(self.api.send_command.await_count, 2)
+
+    async def test_removal_prevents_late_readback_from_restoring_unit(self):
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        async def slow_read(_):
+            entered.set()
+            await release.wait()
+            return detail(spHeat=24)
+
+        self.api.get_device_details.side_effect = slow_read
+        command = asyncio.create_task(self.send({"spHeat": 24}))
+        try:
+            await asyncio.wait_for(entered.wait(), 1)
+            self.api.get_zones.side_effect = lambda _: []
+            await self.coordinator.async_refresh()
+        finally:
+            release.set()
+            await command
+        self.assertNotIn("unit-a", self.coordinator.devices)
+        self.assertEqual(self.coordinator.pending_commands("unit-a"), {})

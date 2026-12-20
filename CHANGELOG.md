@@ -20,6 +20,8 @@
 
 ### Fixed
 
+- Adapted Jack Mathews’ cleanup from PR #9. Removing a unit clears pending
+  settings and queued commands so old targets cannot be resent when it returns.
 - Validate explicit and inherited setpoints together and explain cloud
   rejections. Resolve preserved values again when queued commands run.
 - Restore platform imports and options reloads on HA 2025.1.0.
