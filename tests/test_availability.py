@@ -325,3 +325,26 @@ class CoordinatorAvailabilityTests(IsolatedAsyncioTestCase):
         await self.coordinator.async_refresh()
         self.assertNotIn(("unit-a", "spHeat"), self.coordinator.cached_commands)
         self.assertIs(self.entity_a.available, True)
+
+    async def test_adapter_type_is_never_proof_of_connectivity(self):
+        for i, flags in enumerate(({"isIoT": False}, {"isIoT": True}, {})):
+            with self.subTest(flags=flags):
+                start = NOW + timedelta(minutes=10 * i)
+                self.clock.return_value = start
+                self.api.get_device_details.side_effect = lambda key: detail(
+                    key, updatedAt=start.isoformat(), **flags
+                )
+                await self.coordinator.async_refresh()
+                self.assertTrue(self.entity_a.available)
+                self.clock.return_value = start + timedelta(minutes=5, seconds=1)
+                await self.coordinator.async_refresh()
+                self.assertFalse(self.entity_a.available)
+                for failure in (lambda _: {}, TimeoutError):
+                    self.api.get_device_details.side_effect = failure
+                    await self.coordinator.async_refresh()
+                    self.assertFalse(self.entity_a.available)
+                self.api.get_device_details.side_effect = lambda key: detail(
+                    key, updatedAt=self.clock.return_value.isoformat(), **flags
+                )
+                await self.coordinator.async_refresh()
+                self.assertTrue(self.entity_a.available)
