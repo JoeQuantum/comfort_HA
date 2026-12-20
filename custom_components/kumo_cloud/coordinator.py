@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -13,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 import aiohttp
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.exceptions import ConfigEntryAuthFailed, ServiceValidationError
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
@@ -634,12 +635,42 @@ class KumoCloudDevice:
         """Return a unique ID for the device."""
         return f"{self.device_serial}_{self.zone_id}"
 
+    def validate_command(self, commands: dict[str, Any]) -> None:
+        """Check both explicit and inherited setpoints before a write."""
+        if not {"spHeat", "spCool"}.intersection(commands) and commands.get("operationMode") != "auto":
+            return
+        profile = self.profile_data or {}
+        if isinstance(profile, list):
+            profile = profile[0]
+        for field, setting in (("spHeat", "heat"), ("spCool", "cool")):
+            if field not in commands:
+                continue
+            value = commands[field]
+            minimum = (profile.get("minimumSetPoints") or {}).get(setting, 16)
+            maximum = (profile.get("maximumSetPoints") or {}).get(setting, 30)
+            if (
+                type(value) not in (float, int)
+                or not math.isfinite(value)
+                or not minimum <= value <= maximum
+                or value % 0.5
+            ):
+                raise ServiceValidationError(
+                    f"Use a {setting} setpoint from {minimum} to {maximum} °C in 0.5 °C steps"
+                )
+        mode = commands.get("operationMode", self.control_data.get("operationMode"))
+        if mode in ("auto", "autoHeat", "autoCool"):
+            if not {"spHeat", "spCool"}.issubset(commands) or commands["spHeat"] >= commands["spCool"]:
+                raise ServiceValidationError(
+                    "Auto mode requires a heat setpoint below the cool setpoint"
+                )
+
     async def send_command(self, commands: dict[str, Any]) -> None:
         """Serialize writes and publish optimistic settings only after acceptance."""
         lock = self.coordinator.command_locks.setdefault(
             self.device_serial, asyncio.Lock()
         )
         async with lock:
+            self.validate_command(commands)
             try:
                 await self.coordinator.api.send_command(self.device_serial, commands)
             except KumoCloudAuthError as err:

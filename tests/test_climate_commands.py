@@ -193,3 +193,31 @@ class ClimateCommandTests(IntegrationTestCase):
         self.api.get_zones.return_value = []
         await self.coordinator.async_refresh()
         self.assertEqual(self.coordinator.device_profiles, {})
+
+    async def test_invalid_preserved_targets_block_all_writes(self):
+        for invalid in (26.4444444, 32, float("inf"), "bad", True):
+            with self.subTest(invalid=invalid):
+                self.device.device_data.update(spCool=invalid, operationMode="heat")
+                with self.assertRaises(ServiceValidationError):
+                    await self.service(temperature=71)
+                with self.assertRaises(ServiceValidationError):
+                    await self.entity.async_set_hvac_mode(HVACMode.HEAT)
+                with self.assertRaises(ServiceValidationError):
+                    await self.entity.async_turn_on()
+        self.entity._send_command_and_refresh.assert_not_awaited()
+
+    async def test_auto_band_validated_on_restore_and_partial_update(self):
+        self.device.device_data.update(operationMode="autoHeat", spHeat=22, spCool=21)
+        with self.assertRaises(ServiceValidationError):
+            await self.entity.async_turn_on()
+        self.device.device_data["spCool"] = 26.25
+        with self.assertRaises(ServiceValidationError):
+            await self.entity.async_set_temperature(target_temp_low=71)
+        self.entity._send_command_and_refresh.assert_not_awaited()
+
+    async def test_fractional_fahrenheit_across_table_boundaries(self):
+        for requested, expected in ((60.4, 16), (60.6, 16), (68.4, 20), (68.6, 21),
+                                    (80.4, 26.5), (80.6, 27)):
+            with self.subTest(requested=requested):
+                command = await self.service(temperature=requested)
+                self.assertEqual(command["spCool"], expected)
