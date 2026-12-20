@@ -344,3 +344,15 @@ simultaneously without conflict.
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+### Troubleshooting incomplete adapters
+
+If a paired adapter lacks a serial number on three successful site polls,
+Home Assistant raises one Repairs warning for the entry. Other units keep
+working. Verify the pairing in Comfort and reload the entry to discover
+entities that were missing at setup. A complete poll clears the warning.
+
+The cloud integration continues to infer idle from temperatures. A boolean
+standby value in a push, if present, is recorded with its timestamp for
+diagnosis only. Neither inferred idle nor standby establishes compressor
+operation.

@@ -36,3 +36,25 @@ class MonitoringTests(IntegrationTestCase):
             await self.device.send_command({"operationMode": "off"})
         self.api.send_command.assert_not_called()
         self.assertIs(self.hass.states.get("climate.local"), local)
+
+    async def test_missing_adapter_does_not_create_station_sensors(self):
+        entry = SimpleNamespace(runtime_data=self.coordinator)
+        self.coordinator.zones = [{"id": "auxiliary", "adapter": None}]
+        self.coordinator.device_statuses = {"unknown": {"rssi": -74, "oat": 0}}
+        entities = []
+        await sensor.async_setup_entry(self.hass, entry, entities.extend)
+        self.assertEqual(entities, [])
+
+    async def test_lost_cloud_ack_does_not_invoke_local_control(self):
+        from unittest.mock import patch
+
+        from custom_components.kumo_cloud.api import KumoCloudConnectionError
+
+        self.api.send_command.side_effect = KumoCloudConnectionError("lost response")
+        with patch.object(type(self.hass.services), "async_call", new=AsyncMock()) as local:
+            with self.assertRaises(KumoCloudConnectionError):
+                await self.device.send_command({"spCool": 23})
+            await self.coordinator.async_refresh()
+            local.assert_not_called()
+        self.api.send_command.assert_awaited_once()
+        self.assertEqual(self.coordinator.pending_commands("unit-a"), {})
