@@ -116,7 +116,7 @@ def _sync_adapter(
 ) -> None:
     """Copy a unit's accepted device values into its zone's adapter."""
     for zone in zones:
-        if zone.get("adapter") and zone["adapter"]["deviceSerial"] == device_serial:
+        if (zone.get("adapter") or {}).get("deviceSerial") == device_serial:
             zone["adapter"].update(
                 {f: device_detail[f] for f in _ADAPTER_FIELDS if f in device_detail}
             )
@@ -157,6 +157,7 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
         self.cached_commands: dict[tuple[str, str], PendingCommand] = {}
         self.command_queues: dict[str, CommandQueue] = {}
         self.stopping = False
+        self._polls: set[asyncio.Task] = set()
         self.device_revisions: dict[str, int] = {}
         # When each held device value was current, per field, so an older
         # reading or push cannot replace a newer one.
@@ -204,132 +205,98 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
         self._schedule_pending_expiry()
 
     async def _async_update_data(self) -> dict[str, Any]:
-        """Fetch data from Kumo Cloud."""
+        """Keep cloud requests cancellable independently of HA's refresh task."""
+        if self.stopping:
+            raise asyncio.CancelledError
+        poll = asyncio.create_task(self._poll_site())
+        self._polls.add(poll)
         try:
-            # Get zones for the site
-            zones = await self.api.get_zones(self.site_id)
-
-            # Get device details for each zone
-            devices = {}
-            revisions = {}
-            started = {}
-            device_update_success = {}
-            device_profiles = {}
-            wireless_sensors = {}
-            device_statuses = {}
-            zone_notifications = {}
-
-            for zone in zones:
-                if zone.get("adapter"):
-                    device_serial = zone["adapter"]["deviceSerial"]
-                    revisions[device_serial] = self.next_device_revision(device_serial)
-                    started[device_serial] = dt_util.utcnow()
-                    zone_id = zone["id"]
-                    has_sensor = zone["adapter"].get("hasSensor", False)
-
-                    # Build task list - fetch everything in parallel
-                    task_keys = ["detail", "profile", "status", "notifications"]
-                    tasks = [
-                        self.api.get_device_details(device_serial),
-                        self.api.get_device_profile(device_serial),
-                        self.api.get_device_status(device_serial),
-                        self.api.get_zone_notification_preferences(zone_id),
-                    ]
-                    # Also fetch wireless sensor data if the zone has one
-                    if has_sensor:
-                        task_keys.append("sensor")
-                        tasks.append(self.api.get_wireless_sensor(device_serial))
-
-                    results = await asyncio.gather(*tasks, return_exceptions=True)
-
-                    # Process results by key
-                    result_map = {}
-                    for key, result in zip(task_keys, results):
-                        if isinstance(result, KumoCloudAuthError):
-                            raise result
-                        if isinstance(result, asyncio.CancelledError):
-                            raise result
-                        if isinstance(result, Exception):
-                            _LOGGER.debug(
-                                "Failed to fetch %s for %s: %s",
-                                key,
-                                device_serial,
-                                result,
-                            )
-                            result_map[key] = None
-                        else:
-                            result_map[key] = result
-
-                    device_detail = result_map.get("detail") or {}
-                    device_update_success[device_serial] = bool(device_detail)
-
-                    devices[device_serial] = device_detail
-                    # Capabilities are stable metadata. A failed/empty optional
-                    # response must not disable controls on an otherwise online unit.
-                    device_profiles[device_serial] = result_map.get(
-                        "profile"
-                    ) or self.device_profiles.get(device_serial, [])
-
-                    if result_map.get("status"):
-                        device_statuses[device_serial] = result_map["status"]
-
-                    if result_map.get("notifications"):
-                        zone_notifications[zone_id] = result_map["notifications"]
-
-                    if has_sensor and result_map.get("sensor"):
-                        wireless_sensors[device_serial] = result_map["sensor"]
-
-            # A poll can overlap another read or an accepted command while fetching
-            # other endpoints/units. Only the latest request may publish device state.
-            adapters = {
-                z["adapter"]["deviceSerial"]: z["adapter"]
-                for z in zones if z.get("adapter")
-            }
-            for serial, detail in devices.items():
-                adapter = adapters[serial]
-                missing = _placeholders(adapter) - detail.keys()
-                for field in missing:
-                    adapter[field] = self.devices.get(serial, {}).get(field)
-
-                if revisions[serial] != self.device_revisions.get(serial, 0):
-                    devices[serial] = self.devices.get(serial, {})
-                    device_update_success[serial] = self.device_update_success.get(
-                        serial, False
-                    )
-                else:
-                    devices[serial] = detail = self._accept_read(
-                        serial, detail, started[serial], missing
-                    )
-                    self._process_pending_commands(serial, detail)
-                # The zone list can carry the placeholder the record replaced.
-                if devices[serial]:
-                    _sync_adapter(zones, serial, devices[serial])
-
-            # Store the data for access by entities
-            self.zones = zones
-            self.devices = devices
-            self.device_update_success = device_update_success
-            self.device_profiles = device_profiles
-            self.wireless_sensors = wireless_sensors
-            self.device_statuses = device_statuses
-            self.zone_notifications = zone_notifications
-
-            return {
-                "zones": zones,
-                "devices": devices,
-                "device_profiles": device_profiles,
-                "wireless_sensors": wireless_sensors,
-                "device_statuses": device_statuses,
-                "zone_notifications": zone_notifications,
-            }
-
+            return await poll
         except KumoCloudAuthError as err:
-            # The API has already attempted bounded recovery. Let HA reauthorize.
             raise ConfigEntryAuthFailed("Cloud authentication failed") from err
-        except KumoCloudConnectionError as err:
-            raise UpdateFailed(f"Error communicating with API: {err}") from err
-        except (TimeoutError, aiohttp.ClientError, OSError) as err:
-            raise UpdateFailed(f"Connection error: {err}") from err
+        except (KumoCloudConnectionError, TimeoutError, aiohttp.ClientError, OSError) as err:
+            raise UpdateFailed("Cloud site refresh failed") from err
+        finally:
+            self._polls.discard(poll)
+
+    async def _poll_site(self) -> dict[str, Any]:
+        """Queue detail first and share a deadline across the site's requests."""
+        deadline = asyncio.get_running_loop().time() + 45
+        async with asyncio.timeout_at(deadline):
+            zones = await self.api.get_zones(self.site_id)
+        units = {
+            z["adapter"]["deviceSerial"]: z for z in zones
+            if (z.get("adapter") or {}).get("deviceSerial")
+        }
+        slots = asyncio.Semaphore(4)
+
+        async def read(fetch, key):
+            try:
+                async with asyncio.timeout_at(deadline), slots:
+                    return await fetch(key)
+            except KumoCloudAuthError:
+                raise
+            except Exception as err:
+                _LOGGER.debug("Cloud read failed (%s)", type(err).__name__)
+                return None
+
+        async def update(serial, zone):
+            revision = self.next_device_revision(serial)
+            started = dt_util.utcnow()
+            detail = await read(self.api.get_device_details, serial) or {}
+            adapter = zone["adapter"]
+            missing = _placeholders(adapter) - detail.keys()
+            for field in missing:
+                adapter[field] = self.devices.get(serial, {}).get(field)
+            if revision != self.device_revisions.get(serial):
+                return
+            self.device_update_success[serial] = bool(detail)
+            detail = self._accept_read(serial, detail, started, missing)
+            self._process_pending_commands(serial, detail)
+            self.devices[serial] = detail
+            if self.data is not None:
+                # Expose a healthy unit while slower reads are still in flight.
+                self.zones = [zone if z["id"] == zone["id"] else z for z in self.zones]
+                self._publish_device(serial, detail)
+
+        profiles, statuses, notifications, sensors = {}, {}, {}, {}
+
+        async def optional(target, fetch, key):
+            value = await read(fetch, key)
+            if value:
+                target[key] = value
+
+        jobs = [update(serial, zone) for serial, zone in units.items()]
+        for serial, zone in units.items():
+            jobs.extend((
+                optional(profiles, self.api.get_device_profile, serial),
+                optional(statuses, self.api.get_device_status, serial),
+                optional(notifications, self.api.get_zone_notification_preferences, zone["id"]),
+            ))
+            if zone["adapter"].get("hasSensor"):
+                jobs.append(optional(sensors, self.api.get_wireless_sensor, serial))
+        tasks = [asyncio.create_task(job) for job in jobs]
+        try:
+            await asyncio.gather(*tasks)
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+        # A command readback or push may already have superseded a detail.
+        self.zones = zones
+        self.devices = {s: self.devices.get(s, {}) for s in units}
+        self.device_update_success = {
+            s: self.device_update_success.get(s, False) for s in units
+        }
+        for serial in units:
+            _sync_adapter(zones, serial, self.devices[serial])
+            profiles.setdefault(serial, self.device_profiles.get(serial, []))
+        self.device_profiles = profiles
+        self.device_statuses = statuses
+        self.zone_notifications = notifications
+        self.wireless_sensors = sensors
+        return self._snapshot()
 
     async def async_refresh_device(self, device_serial: str) -> None:
         """Refresh a specific device's data immediately."""
@@ -376,8 +343,13 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
         # Also update the zone data if it contains the same info
         _sync_adapter(self.zones, device_serial, device_detail)
 
-        # Update the coordinator's data dict
-        self.data = {
+        self.data = self._snapshot()
+        # Notify all listeners without resetting the poll schedule. A push
+        # source must never postpone the poll that serves as its fallback.
+        self.async_update_listeners()
+
+    def _snapshot(self) -> dict[str, Any]:
+        return {
             "zones": self.zones,
             "devices": self.devices,
             "device_profiles": self.device_profiles,
@@ -385,10 +357,6 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
             "device_statuses": self.device_statuses,
             "zone_notifications": self.zone_notifications,
         }
-
-        # Notify all listeners without resetting the poll schedule. A push
-        # source must never postpone the poll that serves as its fallback.
-        self.async_update_listeners()
 
     def _accept_read(
         self,
@@ -520,7 +488,9 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
     async def async_shutdown(self) -> None:
         """Cancel active and queued work before unloading."""
         self.stopping = True
-        workers = []
+        workers = list(self._polls)
+        for poll in workers:
+            poll.cancel()
         for queue in self.command_queues.values():
             queue.cancel_waiting()
             if queue.worker:
