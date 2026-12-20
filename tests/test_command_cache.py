@@ -155,7 +155,7 @@ class CommandCacheTests(IntegrationTestCase):
         await self.coordinator.async_shutdown()
         self.assertTrue(timer.cancelled())
 
-    async def test_cancellation_before_acceptance_keeps_cache_empty_and_releases_lock(
+    async def test_cancelled_caller_does_not_publish_before_acceptance_or_replay(
         self,
     ):
         entered, release = asyncio.Event(), asyncio.Event()
@@ -171,7 +171,13 @@ class CommandCacheTests(IntegrationTestCase):
         with self.assertRaises(asyncio.CancelledError):
             await task
         self.assertEqual(self.coordinator.cached_commands, {})
-        self.assertFalse(self.coordinator.command_locks["unit-a"].locked())
+        queue = self.coordinator.command_queues["unit-a"]
+        release.set()
+        with patch("custom_components.kumo_cloud.coordinator.asyncio.sleep", new=AsyncMock()):
+            await queue.worker
+        self.assertIsNone(queue.worker)
+        self.api.send_command.assert_awaited_once()
+        self.assertEqual(self.coordinator.pending_commands("unit-a"), {"spCool": 22.5})
 
     async def test_poll_started_before_command_cannot_replace_newer_confirmed_readback(
         self,

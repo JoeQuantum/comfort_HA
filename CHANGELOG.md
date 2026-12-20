@@ -7,7 +7,13 @@
 - Live Socket.IO updates with independent one-minute polling and automatic
   resubscription after a disconnect.
 
+- Per-unit command queues, concurrent polling, shared rate-limit handling
+  and diagnostics for reading sources and availability.
+
 ### Fixed
+
+- Validate explicit and inherited setpoints together and explain cloud
+  rejections. Resolve preserved values again when queued commands run.
 
 - Room temperature now uses the same accepted reading on both entities.
   An older snapshot missing humidity preserves newer humidity without

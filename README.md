@@ -154,7 +154,25 @@ once the room is past setpoint by 1.0 °F. This is a proxy — inverter mini
 splits modulate, so a unit reading `IDLE` may still be drawing a small amount
 of power.
 
+### Polling and diagnostics
+
+Each site shares four concurrent reads. Device details go first. A healthy
+unit can publish while another unit waits. The site has a 45-second read
+budget. A rate limit pauses requests on the same client, including token
+refresh. Short waits allow up to two retries with jitter. Longer waits
+defer work to a later poll and commands can fail during the cooldown.
+
+Downloaded diagnostics show versions, the latest update source, successful
+poll and push times and an availability reason for each unit. Compare the
+accepted room temperature with the zone adapter before synchronization and
+any wireless sensor. The reported display offset is shown without applying
+a correction.
+
 ### Command caching
+
+Cloud writes to one unit wait five seconds after the previous attempt.
+Compatible queued changes can share one request. Mode changes and conflicting
+values keep their order. Other units have independent queues.
 
 The Comfort cloud API can take up to a minute to reflect a command. After the
 cloud accepts a setting, the climate entity displays it while waiting for a
@@ -179,6 +197,15 @@ change, must be finite, within the device limits and on a 0.5 °C step.
 An invalid auto range stops the entire command. For increment errors the
 integration reports which target needs correction without logging the
 cloud response.
+
+### Command scheduling
+
+Each indoor unit waits five seconds after a cloud write attempt before the next
+write. Different units can send concurrently. Independent changes waiting for
+the same unit can share a request. Conflicting values and mode changes stay in
+order. A mode change picks up accepted targets at dispatch time. Cancelling a
+queued call withdraws it. Once dispatched, the request finishes independently
+and is never replayed because a caller cancelled.
 
 ### Temperature conversion
 

@@ -698,3 +698,16 @@ class PushTests(IntegrationTestCase):
         check(0)
         await self.update(roomTemp=24)
         check(24)
+
+    async def test_confirmed_command_then_remote_override_beats_lagging_poll(self):
+        await self.start()
+        baseline = datetime.fromisoformat(self.polled)
+        self.coordinator.cache_command("unit-a", "spCool", 22)
+        accepted = (baseline + timedelta(seconds=1)).isoformat()
+        await self.update(spCool=22, updatedAt=accepted)
+        self.assertFalse(self.coordinator.pending_commands("unit-a"))
+        await self.update(spCool=24, updatedAt=(baseline + timedelta(seconds=2)).isoformat())
+        self.assertEqual(self.entity.native_target_temperature, 75)
+        self.api.get_device_details.side_effect = lambda _: detail(spCool=22, updatedAt=accepted)
+        await self.coordinator.async_refresh()
+        self.assertEqual(self.entity.native_target_temperature, 75)

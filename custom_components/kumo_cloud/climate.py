@@ -148,9 +148,8 @@ _DELTA_MODE_ACTIONS: dict[str, tuple[HVACAction, str, int]] = {
     ),
 }
 
-# Throttle service calls so a Lovelace card mashing set_temperature does
-# not pile up concurrent requests against the cloud API.
-PARALLEL_UPDATES = 1
+# Each unit has an independent command queue.
+PARALLEL_UPDATES = 0
 
 
 async def async_setup_entry(
@@ -471,10 +470,12 @@ class KumoCloudClimate(KumoCloudEntity, ClimateEntity):
 
     # ---- Commands -----------------------------------------------------------
 
-    async def _send_command_and_refresh(self, commands: dict[str, Any]) -> None:
+    async def _send_command_and_refresh(
+        self, commands: dict[str, Any], *, preserve: set[str] | None = None
+    ) -> None:
         """Send command, cache it to prevent bounce, and refresh."""
         try:
-            await self.device.send_command(commands)
+            await self.device.send_command(commands, preserve=preserve)
         except CommandRejected as err:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
@@ -507,7 +508,7 @@ class KumoCloudClimate(KumoCloudEntity, ClimateEntity):
                     commands["spHeat"] = sp_heat
 
                 self.device.validate_command(commands)
-                await self._send_command_and_refresh(commands)
+                await self._send_command_and_refresh(commands, preserve={"spHeat", "spCool"})
 
         remember_last_hvac_mode(self.hass, self._attr_unique_id, hvac_mode)
 
@@ -526,12 +527,10 @@ class KumoCloudClimate(KumoCloudEntity, ClimateEntity):
                 raise ServiceValidationError(
                     "A temperature range requires heat/cool mode"
                 )
-            commands["spHeat"] = (
-                self._to_celsius(low) if low is not None else state.get("spHeat")
-            )
-            commands["spCool"] = (
-                self._to_celsius(high) if high is not None else state.get("spCool")
-            )
+            if low is not None:
+                commands["spHeat"] = self._to_celsius(low)
+            if high is not None:
+                commands["spCool"] = self._to_celsius(high)
         elif target is not None:
             target_c = self._to_celsius(target)
             if mode == HVACMode.HEAT:
@@ -548,14 +547,14 @@ class KumoCloudClimate(KumoCloudEntity, ClimateEntity):
         else:
             return
 
-        # Preserve the other band's value; never change modes before validation.
+        preserve = {"spHeat", "spCool"} - commands.keys()
         for field in ("spHeat", "spCool"):
             if field not in commands and state.get(field) is not None:
                 commands[field] = state[field]
         if ATTR_HVAC_MODE in kwargs:
             commands["operationMode"] = HVAC_TO_KUMO_MODE[mode]
         self.device.validate_command(commands)
-        await self._send_command_and_refresh(commands)
+        await self._send_command_and_refresh(commands, preserve=preserve)
         if ATTR_HVAC_MODE in kwargs:
             remember_last_hvac_mode(self.hass, self._attr_unique_id, mode)
 
@@ -608,7 +607,7 @@ class KumoCloudClimate(KumoCloudEntity, ClimateEntity):
             commands["spHeat"] = sp_heat
 
         self.device.validate_command(commands)
-        await self._send_command_and_refresh(commands)
+        await self._send_command_and_refresh(commands, preserve={"spHeat", "spCool"})
 
     async def async_turn_off(self) -> None:
         """Turn the entity off."""

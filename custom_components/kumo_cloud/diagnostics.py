@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
+from homeassistant.const import __version__ as HA_VERSION
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceEntry
 
 from .const import DOMAIN
-from .coordinator import KumoCloudConfigEntry, KumoCloudDataUpdateCoordinator
+from .coordinator import KumoCloudConfigEntry, KumoCloudDataUpdateCoordinator, KumoCloudDevice
 
 # Keys redacted from any nested dict before the diagnostics blob is exposed.
 TO_REDACT = {
@@ -76,6 +79,32 @@ def _identifiers(coordinator: KumoCloudDataUpdateCoordinator) -> dict[str, str]:
     return identifiers
 
 
+def _versions() -> dict[str, str]:
+    manifest = json.loads(Path(__file__).with_name("manifest.json").read_text())
+    return {"integration": manifest["version"], "home_assistant": HA_VERSION}
+
+
+def _observations(coordinator: KumoCloudDataUpdateCoordinator, serial: str) -> dict:
+    zone_id = next(
+        (z["id"] for z in coordinator.zones
+         if (z.get("adapter") or {}).get("deviceSerial") == serial), ""
+    )
+    device = KumoCloudDevice(coordinator, zone_id, serial)
+    return {
+        "source": None,
+        "last_poll": None,
+        "last_push": None,
+        **coordinator.observations.get(serial, {}),
+        "unavailable_reason": device.unavailable_reason,
+        "device_room_temp": device.device_data.get("roomTemp"),
+        "displayed_room_temp": device.room_temperature,
+        "wireless_temperature": (device.wireless_sensor_data or {}).get("temperature"),
+        "roomTempDisplayOffset": coordinator.device_statuses.get(serial, {}).get(
+            "roomTempDisplayOffset"
+        ),
+    }
+
+
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: KumoCloudConfigEntry
 ) -> dict[str, Any]:
@@ -83,6 +112,8 @@ async def async_get_config_entry_diagnostics(
     coordinator = entry.runtime_data
     return _redact(
         {
+            "versions": await hass.async_add_executor_job(_versions),
+            "observations": {s: _observations(coordinator, s) for s in coordinator.devices},
             "config_entry": entry.as_dict(),
             "zones": coordinator.zones,
             "devices": coordinator.devices,
@@ -113,6 +144,8 @@ async def async_get_device_diagnostics(
 
     return _redact(
         {
+            "versions": await hass.async_add_executor_job(_versions),
+            "observations": _observations(coordinator, serial),
             "device_info": {
                 "name": device.name,
                 "model": device.model,

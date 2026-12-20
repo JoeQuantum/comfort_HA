@@ -5,7 +5,10 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
+from email.utils import parsedate_to_datetime
+from random import uniform
+from time import monotonic
 from typing import Any
 
 import aiohttp
@@ -23,6 +26,17 @@ from .const import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def _retry_delay(header: str, attempt: int) -> float:
+    """Accept either HTTP representation of Retry-After."""
+    if header.isascii() and header.isdecimal():
+        return float(header)
+    try:
+        retry = parsedate_to_datetime(header)
+        return max(0, (retry - datetime.now(UTC)).total_seconds())
+    except (ValueError, TypeError, OverflowError):
+        return 2 ** attempt
 
 
 class KumoCloudError(HomeAssistantError):
@@ -67,8 +81,22 @@ class KumoCloudAPI:
         self.token_expires_at: datetime | None = None
         self._on_token_update = on_token_update
         self._refresh_lock = asyncio.Lock()
+        self._retry_at = 0.0
         self._token_generation = 0
         self._auth_failed = False
+
+    def _throttle(self, error: ClientResponseError, attempt: int) -> None:
+        header = (error.headers or {}).get("Retry-After", "")
+        delay = _retry_delay(header, attempt) + uniform(0.05, 0.35)
+        self._retry_at = max(self._retry_at, monotonic() + delay)
+
+    async def _wait_for_account(self) -> None:
+        """Honor long cooldowns by deferring work to the next poll."""
+        deadline = monotonic() + 10
+        while (delay := self._retry_at - monotonic()) > 0:
+            if self._retry_at > deadline:
+                raise KumoCloudConnectionError("Cloud account rate limited")
+            await asyncio.sleep(delay)
 
     def _store_tokens(self, tokens: dict[str, Any]) -> None:
         """Publish and persist a complete token pair before another request runs."""
@@ -104,6 +132,7 @@ class KumoCloudAPI:
             "appVersion": API_APP_VERSION,
         }
 
+        await self._wait_for_account()
         try:
             async with asyncio.timeout(30):
                 async with self.session.post(
@@ -124,6 +153,8 @@ class KumoCloudAPI:
         except ClientResponseError as err:
             if err.status in (401, 403):
                 raise KumoCloudAuthError("Invalid credentials") from err
+            if err.status == 429:
+                self._throttle(err, 0)
             raise KumoCloudConnectionError(f"HTTP error: {err.status}") from err
         except KumoCloudError:
             raise
@@ -172,17 +203,22 @@ class KumoCloudAPI:
         data = {"refresh": self.refresh_token}
 
         try:
-            async with asyncio.timeout(30):
-                async with self.session.post(
-                    url, headers=headers, json=data
-                ) as response:
-                    if response.status in (401, 403):
-                        raise KumoCloudAuthError("Refresh token expired")
-                    response.raise_for_status()
-                    result = await response.json()
-
-                    self._store_tokens(result)
-
+            for attempt in range(3):
+                await self._wait_for_account()
+                try:
+                    async with asyncio.timeout(30):
+                        async with self.session.post(
+                            url, headers=headers, json=data
+                        ) as response:
+                            response.raise_for_status()
+                            self._store_tokens(await response.json())
+                            return
+                except ClientResponseError as err:
+                    if err.status != 429:
+                        raise
+                    self._throttle(err, attempt)
+                    if attempt == 2:
+                        raise
         except TimeoutError as err:
             raise KumoCloudConnectionError("Connection timeout during refresh") from err
         except ClientResponseError as err:
@@ -241,10 +277,11 @@ class KumoCloudAPI:
             "Content-Type": "application/json",
         }
 
-        max_retries = 3
-        base_delay = 60
+        max_retries = 2
 
         for attempt in range(max_retries + 1):
+            await self._wait_for_account()
+            headers["Authorization"] = f"Bearer {self.access_token}"
             try:
                 async with asyncio.timeout(30):
                     if method.upper() == "GET":
@@ -268,29 +305,16 @@ class KumoCloudAPI:
 
             except TimeoutError as err:
                 if method.upper() == "GET" and attempt < max_retries:
-                    delay = base_delay * (2**attempt)
-                    _LOGGER.warning(
-                        "Request timeout (attempt %d/%d), retrying in %d seconds",
-                        attempt + 1,
-                        max_retries + 1,
-                        delay,
-                    )
-                    await asyncio.sleep(delay)
+                    await asyncio.sleep(2**attempt + uniform(0.05, 0.35))
                     continue
                 raise KumoCloudConnectionError("Request timeout") from err
             except ClientResponseError as err:
                 if err.status in (401, 403):
                     raise KumoCloudAuthError("Authentication failed") from err
-                if err.status == 429 and attempt < max_retries:
-                    delay = base_delay * (2**attempt)
-                    _LOGGER.warning(
-                        "Rate limited (429), retrying in %d seconds (attempt %d/%d)",
-                        delay,
-                        attempt + 1,
-                        max_retries + 1,
-                    )
-                    await asyncio.sleep(delay)
-                    continue
+                if err.status == 429:
+                    self._throttle(err, attempt)
+                    if attempt < max_retries:
+                        continue
                 raise KumoCloudConnectionError(f"HTTP error: {err.status}") from err
             except (aiohttp.ClientError, OSError) as err:
                 # Catches DNS failures (ClientConnectorDNSError), connection refused,

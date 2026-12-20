@@ -92,3 +92,57 @@ class RefreshOrderTests(IntegrationTestCase):
         finally:
             release.set()
             await asyncio.gather(poll, return_exceptions=True)
+
+    async def test_slow_unit_does_not_delay_healthy_publication(self):
+        self.api.get_zones.side_effect = lambda _: [
+            {"id": f"zone-{unit}", "adapter": detail(deviceSerial=f"unit-{unit}")}
+            for unit in ("b", "a")
+        ]
+        entered, release, published = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+        async def fetch(serial):
+            if serial == "unit-b":
+                entered.set()
+                await release.wait()
+                raise TimeoutError
+            return detail(roomTemp=27)
+
+        def changed():
+            if self.device.room_temperature == 27:
+                published.set()
+
+        self.api.get_device_details.side_effect = fetch
+        with patch.object(self.coordinator, "async_update_listeners", side_effect=changed):
+            poll = asyncio.create_task(self.coordinator.async_refresh())
+            try:
+                await asyncio.wait_for(entered.wait(), 1)
+                await asyncio.wait_for(published.wait(), 0.5)
+                self.assertFalse(poll.done())
+                self.assertTrue(self.entity.available)
+            finally:
+                release.set()
+                await poll
+        self.assertFalse(self.coordinator.device_update_success["unit-b"])
+        self.api.get_device_details.side_effect = lambda serial: detail(deviceSerial=serial)
+        await self.coordinator.async_refresh()
+        self.assertTrue(self.coordinator.device_update_success["unit-b"])
+
+    async def test_unload_stops_poll_waiting_for_cloud_retry(self):
+        entered, cancelled = asyncio.Event(), asyncio.Event()
+
+        async def fetch(_):
+            entered.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                cancelled.set()
+
+        self.api.get_device_details.side_effect = fetch
+        poll = asyncio.create_task(self.coordinator.async_refresh())
+        try:
+            await asyncio.wait_for(entered.wait(), 1)
+            await self.coordinator.async_shutdown()
+            self.assertTrue(cancelled.is_set())
+        finally:
+            poll.cancel()
+            await asyncio.gather(poll, return_exceptions=True)
