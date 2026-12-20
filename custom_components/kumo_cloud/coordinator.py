@@ -292,6 +292,20 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
 
+        # Only a successful site listing establishes removal. A failed
+        # detail request still leaves the unit in the site.
+        removed = self.devices.keys() - units.keys()
+        if removed:
+            for serial in removed:
+                self.next_device_revision(serial)  # Discard outstanding readbacks.
+                self._field_stamps.pop(serial, None)
+                if queue := self.command_queues.get(serial):
+                    queue.device_removed()
+            for key in list(self.cached_commands):
+                if key[0] in removed:
+                    del self.cached_commands[key]
+            self._schedule_pending_expiry()
+
         # A command readback or push may already have superseded a detail.
         self.zones = zones
         self.devices = {s: self.devices.get(s, {}) for s in units}
@@ -705,6 +719,8 @@ class KumoCloudDevice:
             raise ServiceValidationError("Cloud controls are disabled in sensors-only mode")
         if self.coordinator.stopping:
             raise asyncio.CancelledError
+        if self.device_serial not in self.coordinator.devices:
+            raise KumoCloudConnectionError("Device is no longer on this site")
         queue = self.coordinator.command_queues.setdefault(self.device_serial, CommandQueue())
         await queue.submit(commands, preserve or set(), self._dispatch)
 
@@ -719,6 +735,7 @@ class KumoCloudDevice:
                 commands[key] = state[key]
         self.validate_command(commands)
         queue = coordinator.command_queues[serial]
+        generation = queue.generation
         try:
             await coordinator.api.send_command(serial, commands)
         except KumoCloudAuthError as err:
@@ -727,9 +744,14 @@ class KumoCloudDevice:
         finally:
             queue.sent()
 
+        # Acceptance still belongs to the caller. Never carry it across a
+        # removal, even if a later poll has already rediscovered this serial.
+        if queue.generation != generation:
+            return
         coordinator.next_device_revision(serial)
         for key, value in commands.items():
             coordinator.cache_command(serial, key, value)
         coordinator.async_update_listeners()
         await asyncio.sleep(1)
-        await coordinator.async_refresh_device(serial)
+        if queue.generation == generation:
+            await coordinator.async_refresh_device(serial)

@@ -208,6 +208,11 @@ automatically resent because the cloud may already have accepted it.
 Overlapping polls and command readbacks use a shared request sequence so an
 older response cannot overwrite newer readings or availability.
 
+When a successful site poll no longer lists a unit, the integration clears
+its pending settings and fails any commands still waiting to be sent.
+If the unit returns, mode changes use its newly reported targets. A failed
+poll alone does not clear pending settings.
+
 Combined `climate.set_temperature` calls validate the requested HVAC mode and
 temperature together, then submit one command. For example, a call with
 `hvac_mode: heat` sets the heating target even when the unit is currently cooling

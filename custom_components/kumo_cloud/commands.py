@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from time import monotonic
 from typing import Any
 
+from .api import KumoCloudConnectionError
+
 SEND_GAP = 5.0
 
 
@@ -26,6 +28,19 @@ class CommandQueue:
         self.waiting: deque[Request] = deque()
         self.worker: asyncio.Task | None = None
         self.ready_at = 0.0
+        self.generation = 0
+
+    def device_removed(self) -> None:
+        """Fail unsent requests and invalidate results from the old membership."""
+        # Keep the worker and pacing deadline. An in-flight send may still
+        # complete, even if the unit rejoins before the cloud responds.
+        self.generation += 1
+        while self.waiting:
+            result = self.waiting.popleft().result
+            if not result.done():
+                result.set_exception(
+                    KumoCloudConnectionError("Device removed while command was waiting")
+                )
 
     async def submit(
         self,
