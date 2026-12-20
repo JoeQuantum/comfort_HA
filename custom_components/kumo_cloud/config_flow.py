@@ -3,17 +3,20 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
 
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult, OptionsFlowWithReload
+from homeassistant.config_entries import ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
+
 
 from .api import KumoCloudAPI, KumoCloudAuthError, KumoCloudConnectionError
 from .const import CONF_ACCESS_TOKEN, CONF_REFRESH_TOKEN, CONF_SENSORS_ONLY, CONF_SITE_ID, DOMAIN
+
+if TYPE_CHECKING:
+    from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -213,7 +216,7 @@ class KumoCloudConfigFlow(ConfigFlow, domain=DOMAIN):
         )
 
 
-class KumoOptionsFlow(OptionsFlowWithReload):
+class KumoOptionsFlow(OptionsFlow):
     """Reload only for options, never for token updates."""
 
     async def async_step_init(self, user_input=None) -> ConfigFlowResult:

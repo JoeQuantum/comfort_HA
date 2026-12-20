@@ -22,6 +22,14 @@ done
 
 Reuse prepared environments when the Home Assistant version and dependencies match. Create isolated environments for any missing versions. Run the suite once per version and report versions, counts, failures and skips separately. No live account, private network, HVAC commands or running HA server are needed. The [HACS check](.github/workflows/validate.yml) runs separately on GitHub.
 
+Separately run the minimum-version setup test using Python 3.12 in an
+isolated environment with `homeassistant==2025.1.0` and
+`python-socketio[client]>=5.11.0` installed.
+
+```sh
+python -m unittest discover -s tests -p test_minimum.py -v
+```
+
 ## Code and regression map
 
 | Area | Preserve | Tests |

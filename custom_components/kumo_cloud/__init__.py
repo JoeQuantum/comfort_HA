@@ -75,6 +75,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: KumoCloudConfigEntry) ->
     await coordinator.async_config_entry_first_refresh()
 
     entry.runtime_data = coordinator
+    entry.async_on_unload(entry.add_update_listener(_options_changed))
 
     await hass.config_entries.async_forward_entry_setups(entry, _platforms(coordinator))
 
@@ -90,3 +91,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: KumoCloudConfigEntry) ->
 async def async_unload_entry(hass: HomeAssistant, entry: KumoCloudConfigEntry) -> bool:
     """Unload a config entry."""
     return await hass.config_entries.async_unload_platforms(entry, _platforms(entry.runtime_data))
+
+
+async def _options_changed(hass: HomeAssistant, entry: KumoCloudConfigEntry) -> None:
+    """Token rotations also trigger listeners. Reload only for a mode change."""
+    if entry.options.get(CONF_SENSORS_ONLY, False) != entry.runtime_data.sensors_only:
+        await hass.config_entries.async_reload(entry.entry_id)
