@@ -186,11 +186,9 @@ class KumoCloudClimate(KumoCloudEntity, ClimateEntity):
         super().__init__(device)
         self._attr_unique_id = device.unique_id
 
-        # Set up supported features based on device profile
-        self._setup_supported_features()
-
-    def _setup_supported_features(self) -> None:
-        """Set up supported features based on device capabilities."""
+    @property
+    def supported_features(self) -> ClimateEntityFeature:
+        """Use the most recently accepted profile, including after recovery."""
         features = (
             ClimateEntityFeature.TARGET_TEMPERATURE
             | ClimateEntityFeature.TURN_OFF
@@ -215,7 +213,7 @@ class KumoCloudClimate(KumoCloudEntity, ClimateEntity):
             if profile_data.get("hasModeHeat", False):
                 features |= ClimateEntityFeature.TARGET_TEMPERATURE_RANGE
 
-        self._attr_supported_features = features
+        return features
 
     # ---- Temperature properties ---------------------------------------------
 
@@ -433,6 +431,12 @@ class KumoCloudClimate(KumoCloudEntity, ClimateEntity):
     @property
     def fan_modes(self) -> list[str]:
         """Return the list of available fan modes."""
+        profile = self.device.profile_data
+        data = (profile[0] if isinstance(profile, list) and profile else profile) or {}
+        if data.get("numberOfFanSpeeds") == 0:
+            return []
+        if data.get("hasFanSpeedAuto") is False:
+            return [mode for mode in UI_FAN_ORDER if mode != "auto"]
         return UI_FAN_ORDER.copy()
 
     # ---- Swing (vane) mode --------------------------------------------------
@@ -462,6 +466,10 @@ class KumoCloudClimate(KumoCloudEntity, ClimateEntity):
         ):
             return None
 
+        if profile_data.get("hasVaneDir") is False:
+            return ["swing"]
+        if profile_data.get("hasVaneSwing") is False:
+            return [mode for mode in UI_VANE_ORDER if mode != "swing"]
         return UI_VANE_ORDER.copy()
 
     # ---- Misc properties ----------------------------------------------------
@@ -563,13 +571,17 @@ class KumoCloudClimate(KumoCloudEntity, ClimateEntity):
 
     async def async_set_fan_mode(self, fan_mode: str) -> None:
         """Set new target fan mode (accepts UI label, sends API value)."""
-        api_value = UI_TO_API_FAN.get(fan_mode.lower(), fan_mode)
+        if fan_mode.lower() not in self.fan_modes:
+            raise ServiceValidationError("Select a supported fan speed")
+        api_value = UI_TO_API_FAN[fan_mode.lower()]
         _LOGGER.debug("Setting fan mode: UI '%s' -> API '%s'", fan_mode, api_value)
         await self._send_command_and_refresh({"fanSpeed": api_value})
 
     async def async_set_swing_mode(self, swing_mode: str) -> None:
         """Set vane position (accepts UI label, sends API value)."""
-        api_value = UI_TO_API_VANE.get(swing_mode.lower(), swing_mode)
+        if swing_mode.lower() not in (self.swing_modes or []):
+            raise ServiceValidationError("Select a supported vane position")
+        api_value = UI_TO_API_VANE[swing_mode.lower()]
         _LOGGER.debug("Setting swing mode: UI '%s' -> API '%s'", swing_mode, api_value)
         await self._send_command_and_refresh({"airDirection": api_value})
 

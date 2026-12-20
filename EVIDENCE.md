@@ -29,3 +29,22 @@ entity during a cloud outage. There is no local writer to fail over to.
 Keep the comparison time relative to the first observation and replace all
 account, site, zone and device identifiers with fictitious labels. Exclude
 credentials, network information, property names and raw diagnostic files.
+
+## Models and controls
+
+Use the vendor description with a material-code fallback. A registry value
+derived from the same cloud data cannot independently verify the model.
+Compare against a nameplate or independently provisioned LAN controller
+before proposing a correction. No per-household overrides are shipped.
+If verified discrepancies require an override, make it an optional label
+per device, resettable to the vendor value, and keep it independent of
+identity and control capabilities.
+
+[Upstream #6](https://github.com/jjustinwilson/comfort_HA/issues/6) reports
+quiet and auto vane labels and [#7](https://github.com/jjustinwilson/comfort_HA/issues/7)
+reports a rejected speed. The tests exercise three and five speed profiles,
+zero speeds, explicit exclusions, and round trips for `low` and `midpoint`.
+That verifies internal consistency only. Require a paired app label and
+returned API value for each model before narrowing speed lists by count.
+Keep schedules and new device associations out until read and write
+semantics, identities and recovery behavior are documented.

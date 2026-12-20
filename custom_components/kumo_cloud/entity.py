@@ -29,13 +29,13 @@ class KumoCloudEntity(CoordinatorEntity[KumoCloudDataUpdateCoordinator]):
         """Return device info shared by every entity for this unit."""
         zone_data = self.device.zone_data
         device_data = self.device.device_data
-        model_info = device_data.get("model", {}) if device_data else {}
+        model_info = device_data.get("model") or {}
 
         return DeviceInfo(
             identifiers={(DOMAIN, self.device.device_serial)},
             name=zone_data.get("name", "Kumo Cloud Device"),
             manufacturer="Mitsubishi Electric",
-            model=model_info.get("materialDescription"),
+            model=model_info.get("materialDescription") or model_info.get("material"),
             sw_version=model_info.get("serialProfile"),
             serial_number=device_data.get("serialNumber") if device_data else None,
         )
