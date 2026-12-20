@@ -355,7 +355,7 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
         device_detail: dict[str, Any],
         started: datetime,
     ) -> dict[str, Any]:
-        """Keep newer held values, including fields omitted by an older read."""
+        """Keep newer values, including humidity omitted by an older read."""
         if not device_detail:
             return device_detail
         stamp = FieldStamp(_parse_updated_at(device_detail.get("updatedAt")), started)
@@ -364,6 +364,10 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
         merged = dict(device_detail)
         stamps = dict.fromkeys(merged, stamp)
         for field, previous in held.items():
+            # Other omissions have their own fallbacks. In particular, a missing
+            # connected flag must defer to the adapter's current status.
+            if field not in merged and field != "humidity":
+                continue
             if field in current and not stamp.supersedes(previous):
                 merged[field] = current[field]
                 stamps[field] = previous

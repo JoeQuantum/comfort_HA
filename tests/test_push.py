@@ -18,6 +18,7 @@ from custom_components.kumo_cloud.diagnostics import (
     async_get_config_entry_diagnostics,
 )
 from custom_components.kumo_cloud.push import KumoCloudPush
+from custom_components.kumo_cloud.sensor import KumoCloudHumiditySensor
 
 
 def jwt(user_id="user-1", tag="a"):
@@ -580,3 +581,54 @@ class PushTests(IntegrationTestCase):
         self.api.get_device_details.side_effect = lambda _: detail()
         await self.coordinator.async_refresh()
         self.assertIsNone(self.entity.current_humidity)
+
+    async def test_zero_humidity_survives_older_readbacks_until_newer_null(self):
+        await self.start()
+        sensor = KumoCloudHumiditySensor(self.device)
+        baseline = datetime.fromisoformat(self.polled)
+
+        def record_time(seconds):
+            return (baseline + timedelta(seconds=seconds)).isoformat()
+
+        await self.update(humidity=0, updatedAt=record_time(5))
+        stamps = self.coordinator._field_stamps
+        pushed = stamps["unit-a"]["humidity"]
+        self.api.get_device_details.side_effect = None
+        for offset in (1, 3):
+            self.api.get_device_details.return_value = detail(
+                updatedAt=record_time(offset)
+            )
+            await self.coordinator.async_refresh_device("unit-a")
+            self.assertEqual(self.entity.current_humidity, 0)
+            self.assertEqual(sensor.native_value, 0)
+            self.assertEqual(stamps["unit-a"]["humidity"], pushed)
+
+        await self.update(humidity=56, updatedAt=record_time(4))
+        self.assertEqual(sensor.native_value, 0)
+
+        self.api.get_device_details.return_value = detail(
+            updatedAt=record_time(6), humidity=None
+        )
+        await self.coordinator.async_refresh()
+        self.assertIsNone(self.entity.current_humidity)
+        self.assertIsNone(sensor.native_value)
+
+    async def test_omitted_connection_flag_respects_offline_adapter(self):
+        """An older detail without connected must not revive stale online state."""
+        baseline = datetime.fromisoformat(self.polled)
+        later = baseline + timedelta(minutes=10)
+        adapter = detail(connected=False, updatedAt=later.isoformat())
+        self.api.get_zones.side_effect = lambda _: [
+            {"id": "zone-a", "name": "Bedroom", "adapter": adapter}
+        ]
+        older = detail(updatedAt=(baseline - timedelta(minutes=1)).isoformat())
+        del older["connected"]
+        self.api.get_device_details.side_effect = lambda _: older
+
+        self.assertTrue(self.entity.available)
+        with patch(
+            "custom_components.kumo_cloud.coordinator.dt_util.utcnow", return_value=later
+        ):
+            await self.coordinator.async_refresh()
+            self.assertTrue(self.coordinator.device_update_success["unit-a"])
+            self.assertFalse(self.entity.available)
