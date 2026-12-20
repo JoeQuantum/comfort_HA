@@ -56,7 +56,8 @@ class CommandQueue:
             # Preserve order for conflicting writes and across mode changes.
             # Never acknowledge a caller whose value was silently overwritten.
             if batch and (
-                "operationMode" in keys or "operationMode" in item.explicit
+                "operationMode" in keys
+                or "operationMode" in item.explicit
                 or keys.intersection(item.explicit)
             ):
                 break
