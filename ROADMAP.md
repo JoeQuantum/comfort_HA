@@ -1,56 +1,28 @@
 # Mitsubishi Comfort development roadmap
 
-## Next release
+## Published release
 
-**All planned code changes through [PR #20](https://github.com/JoeQuantum/comfort_HA/pull/20)
-are on [`main` at c6a8362](https://github.com/JoeQuantum/comfort_HA/commit/c6a83625000a2cc20ab233cf99cfbd4591c242aa).**
-The latest published version is [v1.4.3](https://github.com/JoeQuantum/comfort_HA/releases/tag/v1.4.3).
-The [manifest](custom_components/kumo_cloud/manifest.json) still says `1.4.3`,
-and the [changelog](CHANGELOG.md) lists the new features under **Unreleased**.
+[**Mitsubishi Comfort v1.5.0**](https://github.com/JoeQuantum/comfort_HA/releases/tag/v1.5.0)
+was published on December 20, 2026. [PR #22](https://github.com/JoeQuantum/comfort_HA/pull/22)
+updated the manifest and changelog at [`f357615`](https://github.com/JoeQuantum/comfort_HA/commit/f357615d48dc057cfe9c44ce5f6156d505c6452b).
+This release combines the work originally planned for 1.4.4 through 1.6.0.
 
-**We recommend one 1.5.0 release.** The earlier 1.4.4, 1.4.5,
-1.5.0 and 1.6.0 milestones were planning targets. The features and their
-follow-up fixes now share one branch. Releasing them together keeps sensors-only
-mode with its compatibility fixes and the command queues with their recovery
-and removal fixes.
+See the [upgrade notes](CHANGELOG.md#150---2026-12-20) for sign-in changes,
+command timing and switching to **Sensors only**. Live multi-site session
+behavior remains unverified. The [remaining hardware and account checks](#remaining-hardware-and-account-checks)
+describe what to test next.
 
-### Before tagging
+The Socket.IO updates requested in [issue #5](https://github.com/JoeQuantum/comfort_HA/issues/5)
+shipped in v1.5.0. The issue is ready to close with a link to the release.
 
-- [ ] **Prepare a release PR.** Confirm the version, update the manifest and
-  give the release a dated, nonempty changelog section such as `## [1.5.0] - YYYY-MM-DD`.
-  Explain when users may need to sign in again, the five-second spacing between
-  commands to one unit, and how to reassign automations before enabling
-  **Sensors only**. Keep **Climate and sensors** as the default.
-- [ ] **Verify the final commit.** Run the [documented tests](AGENTS.md) with
-  Socket.IO installed. Check the minimum-version setup, the full [HA matrix](.github/workflows/tests.yml)
-  and [HACS validation](.github/workflows/validate.yml). Record the commit and
-  results. Give particular attention to upgrades from 1.4.3, token migration,
-  reloads, stable entity IDs and removal followed by rediscovery.
-- [ ] **Review the multi-site limitation.** The tests simulate two sites.
-  If an authorized account is available, check that signing in to a second
-  site leaves the first session working. Otherwise, disclose this unverified
-  vendor behavior in the release notes.
-- [ ] **Check the package and notes.** From a clean checkout, reproduce the
-  [release workflow](.github/workflows/release.yml). Confirm that `kumo_cloud.zip`
-  contains the updated `kumo_cloud/manifest.json` and translations, and that the proposed
-  tag selects the correct changelog section. A local archive of `c6a8362`
-  passed its integrity check but still contains the 1.4.3 manifest.
-- [ ] **Get release approval.** Pushing a `v*` tag publishes a GitHub release.
-  Once authorized, tag the verified commit and check the published notes,
-  ZIP and HACS update path.
-
-[Issue #5](https://github.com/JoeQuantum/comfort_HA/issues/5) remains open.
-Its Socket.IO request landed in #6. Link the release there and close the
-issue as follow-up. The hardware investigations below can continue separately.
-
-## Merged changes
+## Changes shipped in v1.5.0
 
 The 1.4.3 baseline includes the availability and native temperature fixes
 from [#1](https://github.com/JoeQuantum/comfort_HA/pull/1) and [#3](https://github.com/JoeQuantum/comfort_HA/pull/3),
 plus combined commands, bounded authentication recovery and ordered readbacks
 from [#4](https://github.com/JoeQuantum/comfort_HA/pull/4).
 
-| Merged since 1.4.3 | What changed |
+| Pull request | What changed |
 | --- | --- |
 | [#6](https://github.com/JoeQuantum/comfort_HA/pull/6) | Socket.IO updates reconnect and resubscribe automatically. The independent one-minute poll still determines availability. |
 | [#7](https://github.com/JoeQuantum/comfort_HA/pull/7) | Older snapshots that omit humidity preserve a newer pushed reading, including 0%, without restoring a stale connection flag. |
@@ -77,13 +49,20 @@ from [#4](https://github.com/JoeQuantum/comfort_HA/pull/4).
   targets at dispatch, shows accepted changes until confirmation or two-minute
   expiry, and never automatically replays an uncertain send.
 
-## Verification through #20
+## Release verification
 
-[GitHub Tests](https://github.com/JoeQuantum/comfort_HA/actions/runs/50681363276)
-and [HACS Validation](https://github.com/JoeQuantum/comfort_HA/actions/runs/50681363319)
-passed on `c6a8362`. Local tests used installed Home Assistant packages with
-synthetic cloud responses. The minimum-version run exercised setup, both
-platforms, mode changes, two simulated sites and unload.
+The [test suite](https://github.com/JoeQuantum/comfort_HA/actions/runs/50685062933),
+[HACS validation](https://github.com/JoeQuantum/comfort_HA/actions/runs/50685062768)
+and [release workflow](https://github.com/JoeQuantum/comfort_HA/actions/runs/50685062893)
+passed on the v1.5.0 tag. The published notes matched the changelog, and
+all 17 files in the [published ZIP](https://github.com/JoeQuantum/comfort_HA/releases/download/v1.5.0/kumo_cloud.zip)
+matched the tested package.
+
+On each of the four HA 2026 versions below, an isolated upgrade from v1.4.3
+preserved all ten test entity IDs, including a renamed thermostat, through
+mode changes and a restart. Home Assistant removed the saved password after
+token verification and retained the rotated tokens. These checks used
+installed Home Assistant packages with simulated cloud responses.
 
 | Home Assistant | Python | Scope | Passed | Failures or errors | Skipped |
 | --- | --- | --- | ---: | ---: | ---: |
