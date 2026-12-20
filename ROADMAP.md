@@ -1,123 +1,131 @@
 # Mitsubishi Comfort development roadmap
 
-## Review status
+## Next release
 
-The implementation is staged as dependent pull requests. Review from the
-top down. After merging each base, retarget the next PR to main and rerun
-checks. Preserve commit ancestry or rebase the remaining branches after
-squashing. No release tags are part of this work.
+**All planned code changes through [PR #20](https://github.com/JoeQuantum/comfort_HA/pull/20)
+are on [`main` at c6a8362](https://github.com/JoeQuantum/comfort_HA/commit/c6a83625000a2cc20ab233cf99cfbd4591c242aa).**
+The latest published version is [v1.4.3](https://github.com/JoeQuantum/comfort_HA/releases/tag/v1.4.3).
+The [manifest](custom_components/kumo_cloud/manifest.json) still says `1.4.3`,
+and the [changelog](CHANGELOG.md) lists the new features under **Unreleased**.
 
-| Review order | Scope | Status |
-| --- | --- | --- |
-| [#10](https://github.com/JoeQuantum/comfort_HA/pull/10) | 1.4.4 readings, humidity and reconnects | Includes Jack Mathews’ changes from #8 with additional fixes. |
-| [#11](https://github.com/JoeQuantum/comfort_HA/pull/11) | 1.4.5 command validation and English and French errors | Keeps the existing Fahrenheit selection policy. |
-| [#12](https://github.com/JoeQuantum/comfort_HA/pull/12) | 1.5.0 command queues, concurrent reads, cooldowns and diagnostics | Alternative to #9. Keep the two-minute window and display changes after acceptance. |
-| [#13](https://github.com/JoeQuantum/comfort_HA/pull/13) | 1.6.0 token migration and legacy adapter regressions | Retain the existing freshness rule. |
-| [#14](https://github.com/JoeQuantum/comfort_HA/pull/14) | Sensors-only setup and options | Optional per site. Climate and sensors remain the default. |
-| [#15](https://github.com/JoeQuantum/comfort_HA/pull/15) | Repairs, standby diagnostics, station and local control evaluation | Ship only evidence-backed behavior. See [hardware checks](EVIDENCE.md). |
-| [#16](https://github.com/JoeQuantum/comfort_HA/pull/16) | HA 2025.1.0 compatibility and CI | Include the import and options reload fixes in any release containing #14. |
-| [#17](https://github.com/JoeQuantum/comfort_HA/pull/17) | Multiple sites | Preserve existing IDs and check site access on sign-in. |
-| [#18](https://github.com/JoeQuantum/comfort_HA/pull/18) | Profile capabilities and model fallback | Respect explicit exclusions. Verify model-specific labels independently. |
-| [#19](https://github.com/JoeQuantum/comfort_HA/pull/19) | Queue recovery, log privacy, auto-only fan support and reload checks | Include the queue and privacy fixes in any release containing #12. |
+**We recommend one 1.5.0 release.** The earlier 1.4.4, 1.4.5,
+1.5.0 and 1.6.0 milestones were planning targets. The features and their
+follow-up fixes now share one branch. Releasing them together keeps sensors-only
+mode with its compatibility fixes and the command queues with their recovery
+and removal fixes.
 
-Do not merge #8 or #9 on top of the overlapping replacements without a
-fresh comparison. The original acceptance criteria below describe the
-starting point at the time of planning. [Evidence and decisions](EVIDENCE.md)
-separate offline findings from the remaining physical checks.
+### Before tagging
 
-## Proposed releases
+- [ ] **Prepare a release PR.** Confirm the version, update the manifest and
+  give the release a dated, nonempty changelog section such as `## [1.5.0] - YYYY-MM-DD`.
+  Explain when users may need to sign in again, the five-second spacing between
+  commands to one unit, and how to reassign automations before enabling
+  **Sensors only**. Keep **Climate and sensors** as the default.
+- [ ] **Verify the final commit.** Run the [documented tests](AGENTS.md) with
+  Socket.IO installed. Check the minimum-version setup, the full [HA matrix](.github/workflows/tests.yml)
+  and [HACS validation](.github/workflows/validate.yml). Record the commit and
+  results. Give particular attention to upgrades from 1.4.3, token migration,
+  reloads, stable entity IDs and removal followed by rediscovery.
+- [ ] **Review the multi-site limitation.** The tests simulate two sites.
+  If an authorized account is available, check that signing in to a second
+  site leaves the first session working. Otherwise, disclose this unverified
+  vendor behavior in the release notes.
+- [ ] **Check the package and notes.** From a clean checkout, reproduce the
+  [release workflow](.github/workflows/release.yml). Confirm that `kumo_cloud.zip`
+  contains the updated `kumo_cloud/manifest.json` and translations, and that the proposed
+  tag selects the correct changelog section. A local archive of `c6a8362`
+  passed its integrity check but still contains the 1.4.3 manifest.
+- [ ] **Get release approval.** Pushing a `v*` tag publishes a GitHub release.
+  Once authorized, tag the verified commit and check the published notes,
+  ZIP and HACS update path.
 
-The December 20, 2026 review compared [main at e576e8b](https://github.com/JoeQuantum/comfort_HA/commit/e576e8b9da0066064e78a04bee948f1376c23347) with [11 issues](https://github.com/jjustinwilson/comfort_HA/issues?q=is%3Aissue+updated%3A2026-03-20..2026-12-20) and [14 pull requests](https://github.com/jjustinwilson/comfort_HA/pulls?q=is%3Apr+updated%3A2026-03-20..2026-12-20) active from March 20 through December 20. These versions are planning targets. [#7](https://github.com/JoeQuantum/comfort_HA/pull/7), [#8](https://github.com/JoeQuantum/comfort_HA/pull/8) and [#9](https://github.com/JoeQuantum/comfort_HA/pull/9) targeted main independently. #7 has since merged. #8 and #9 remain open. Recheck each diff after related changes land.
+[Issue #5](https://github.com/JoeQuantum/comfort_HA/issues/5) remains open.
+Its Socket.IO request landed in #6. Link the release there and close the
+issue as follow-up. The hardware investigations below can continue separately.
 
-| Target | Goal | Evidence needed before release |
-| --- | --- | --- |
-| 1.4.4 | Consistent readings after polls, pushes and reconnects | Both room-temperature entities agree and older snapshots cannot erase newer readings. |
-| 1.4.5 | Validate complete commands and explain cloud rejections | Every outgoing setpoint passes validation, including values copied from device state. |
-| 1.5.0 | Schedule commands per unit and handle account rate limits | Concurrent calls preserve user intent without replaying failed commands or blocking unrelated units indefinitely. |
-| 1.6.0 | Remove stored passwords and verify legacy adapter behavior | Existing entries survive migration and restart. Offline detection still rejects stale data. |
+## Merged changes
 
-## 1.4.4 · Consistent readings
+The 1.4.3 baseline includes the availability and native temperature fixes
+from [#1](https://github.com/JoeQuantum/comfort_HA/pull/1) and [#3](https://github.com/JoeQuantum/comfort_HA/pull/3),
+plus combined commands, bounded authentication recovery and ordered readbacks
+from [#4](https://github.com/JoeQuantum/comfort_HA/pull/4).
 
-- **Ship Socket.IO push with polling fallback.** [#6](https://github.com/JoeQuantum/comfort_HA/pull/6) merged after 1.4.3. Verify subscription changes, reconnect backoff, stale events and token rotation. A fresh poll must restore availability when connectivity returns. Push must never postpone the one-minute poll or revive a unit after a failed poll.
-- **Preserve newer humidity ([#7](https://github.com/JoeQuantum/comfort_HA/pull/7), merged).** Keep this behavior specific to humidity so an omitted connection flag still falls back to the adapter. An older poll omitting humidity must keep the pushed value and its field timestamp. A genuinely newer omission can clear it. Test zero, null and omission separately.
-- **Use one accepted room-temperature reading.** With mocked device detail at 22 °C and the zone adapter at 21 °C, the [climate entity](custom_components/kumo_cloud/climate.py) showed 22 °C while the [standalone sensor](custom_components/kumo_cloud/sensor.py) showed 21 °C. Test full polls, single-device readbacks and pushes against the same source. Keep the optional wireless sensor independent. See [upstream #5](https://github.com/jjustinwilson/comfort_HA/issues/5) and [upstream #47](https://github.com/jjustinwilson/comfort_HA/issues/47).
-- **Handle partial reconnect records in [#8](https://github.com/JoeQuantum/comfort_HA/pull/8).** When the adapter reports an unset mode and 0 °C but device detail omits temperature, retain the last valid reading or show unknown on first load. Preserve a genuine 0 °C. Verify that an unknown mode does not imply off and that `turn_on` sends `auto` for either reported auto stage. See [upstream #14](https://github.com/jjustinwilson/comfort_HA/issues/14).
+| Merged since 1.4.3 | What changed |
+| --- | --- |
+| [#6](https://github.com/JoeQuantum/comfort_HA/pull/6) | Socket.IO updates reconnect and resubscribe automatically. The independent one-minute poll still determines availability. |
+| [#7](https://github.com/JoeQuantum/comfort_HA/pull/7) | Older snapshots that omit humidity preserve a newer pushed reading, including 0%, without restoring a stale connection flag. |
+| [#10](https://github.com/JoeQuantum/comfort_HA/pull/10) | Climate and sensor entities agree on room temperature. Partial reconnect records preserve valid readings, and turning on either auto stage sends `auto`. |
+| [#11](https://github.com/JoeQuantum/comfort_HA/pull/11) | Validate explicit and inherited targets together for limits, half-degree steps and auto range order. Explain rejected commands in English and French. The Fahrenheit lookup policy stays unchanged. |
+| [#12](https://github.com/JoeQuantum/comfort_HA/pull/12) | Independent per-unit queues space sends five seconds apart and batch compatible changes. Concurrent site reads prioritize device details. An account-wide cooldown honors `Retry-After`. Diagnostics explain reading sources and availability. |
+| [#13](https://github.com/JoeQuantum/comfort_HA/pull/13) | New sign-ins store tokens. Existing entries drop saved passwords after token verification. Missing or revoked tokens prompt sign-in. Tests cover legacy adapter flags, expiry and recovery. |
+| [#14](https://github.com/JoeQuantum/comfort_HA/pull/14) | Optional **Sensors only** mode keeps monitoring and diagnostics active without cloud HVAC commands. Switching back restores the original climate IDs. |
+| [#15](https://github.com/JoeQuantum/comfort_HA/pull/15) | A persistent incomplete adapter raises one Repairs issue after three polls. Recovery clears it. Diagnostics capture standby observations while HVAC activity remains inferred. |
+| [#16](https://github.com/JoeQuantum/comfort_HA/pull/16) | Restored platform imports and options reloads on HA 2025.1.0 and added a minimum-version setup check to CI. |
+| [#17](https://github.com/JoeQuantum/comfort_HA/pull/17) | One account can configure multiple sites. Existing identifiers stay stable, duplicate sites are blocked and reauthentication checks access to the original site. |
+| [#18](https://github.com/JoeQuantum/comfort_HA/pull/18) | Profile updates respect explicit fan and vane exclusions. Missing model descriptions fall back to the material code. |
+| [#19](https://github.com/JoeQuantum/comfort_HA/pull/19) | Fixed queue recovery after immediate rejection, redacted identifiers and cloud error text, kept automatic-only fans usable and expanded reload, rate-limit and hardware evidence tests. |
+| [#20](https://github.com/JoeQuantum/comfort_HA/pull/20) | When a successful site poll drops a unit, clear its pending settings, fail unsent commands and ignore late responses. Four regressions cover removal, other units, delayed responses and rediscovery. |
 
-## 1.4.5 · Command validation and cloud errors
+### Jack Mathews’ contributions
 
-[upstream #46](https://github.com/jjustinwilson/comfort_HA/issues/46) and [upstream #47](https://github.com/jjustinwilson/comfort_HA/issues/47) describe rejected Fahrenheit commands. On this branch a mocked 71 °F heat request produced a valid 22 °C target. With a synthetic cooling value of 26.4444444 °C, the same request copied that value into the outgoing payload after validation. Whether real adapters supply such a value is unconfirmed.
+- [#8](https://github.com/JoeQuantum/comfort_HA/pull/8) closed after #10 incorporated Jack’s
+  reconnect and auto-mode fixes, all 12 of his regression tests and two additional review cases.
+- [#9](https://github.com/JoeQuantum/comfort_HA/pull/9) closed after #12 and #19 adopted the
+  per-unit scheduling approach and #20 incorporated Jack’s removal cleanup.
+  A returning unit reporting 19 °C now keeps that target on the next mode
+  change even if 24 °C was pending before removal. The queue resolves copied
+  targets at dispatch, shows accepted changes until confirmation or two-minute
+  expiry, and never automatically replays an uncertain send.
 
-- **Validate the final payload before sending.** Check explicit and preserved setpoints for finite values, profile limits and 0.5 °C increments. Check the order of dual targets in auto mode. Cover single targets, partial ranges, combined mode changes and `turn_on`. Reject invalid combinations before any write. Never send an automatic off command after an auto-mode failure.
-- **Keep the conversion policy explicit.** Preserve native Celsius steps and the Mitsubishi lookup for whole Fahrenheit values. Record that 68.9 °F currently selects 69 °F (21 °C). [upstream #35](https://github.com/jjustinwilson/comfort_HA/issues/35) and [upstream #40](https://github.com/jjustinwilson/comfort_HA/pull/40) propose 20.5 °C. Test both sides of table boundaries and live unit changes before revising the policy.
-- **Translate command errors.** Use Home Assistant translation keys for known rejections such as `invalidSpHeatIncrement`. Identify the affected unit and explain how to correct the setting. Test a known error in a second language and a generic fallback for unknown codes. Verify redaction of credentials and identifiers and exclude raw response bodies from logs.
+## Verification through #20
 
-## 1.5.0 · Command scheduling, throttling and diagnostics
+[GitHub Tests](https://github.com/JoeQuantum/comfort_HA/actions/runs/50681363276)
+and [HACS Validation](https://github.com/JoeQuantum/comfort_HA/actions/runs/50681363319)
+passed on `c6a8362`. Local tests used installed Home Assistant packages with
+synthetic cloud responses. The minimum-version run exercised setup, both
+platforms, mode changes, two simulated sites and unload.
 
-- **Revise [#9](https://github.com/JoeQuantum/comfort_HA/pull/9) after the earlier fixes.** Compare five-second spacing and coalescing for one unit with simultaneous requests to different units. In a mocked test of the PR branch, a heat-mode request resent 24 °C after the cloud rejected a change from 19 °C to 24 °C. Resolve copied settings from accepted state at send time while preserving explicit changes. Test successful batches, refusal, cancellation after dispatch, timeouts and unload. Never replay a command whose delivery is uncertain.
-- **Keep pending settings separate from telemetry.** Show settings after cloud acceptance and clear them on matching reports. Retain the two-minute expiry while evaluating immediate display and a longer window. Test a matching push, a physical remote override and a lagging poll in sequence. Measure how quickly the override becomes visible. See [upstream #31](https://github.com/jjustinwilson/comfort_HA/pull/31).
-- **Isolate device refreshes.** Simulate a timeout on one unit while a second unit reports a new temperature. The healthy unit should publish its reading on schedule. Compare per-device coordinators with bounded concurrent reads. Keep account-wide authentication and rate limits shared. Test recovery, out-of-order responses and unload during a retry.
-- **Coordinate HTTP 429 responses** ([upstream #20](https://github.com/jjustinwilson/comfort_HA/pull/20)). Current request retries can sleep for 60, 120 and 240 seconds. Measure simultaneous throttling across units and test token refresh separately. Evaluate an account cooldown that honors `Retry-After`, bounded retries with jitter and less frequent profile reads. Prioritize device state and measure setup time before imposing any global delay.
-- **Explain what the user sees.** Include integration and HA versions, update source, last successful poll and push times, and the reason for unavailability in redacted diagnostics. Compare device, adapter and wireless readings alongside `roomTempDisplayOffset`. Verify its units and meaning on hardware before applying any correction.
+| Home Assistant | Python | Scope | Passed | Failures or errors | Skipped |
+| --- | --- | --- | ---: | ---: | ---: |
+| 2025.1.0 | 3.12 | Setup smoke test | 1 | 0 | 0 |
+| 2026.10.0 | 3.14 | Integration suite | 199 | 0 | 0 |
+| 2026.11.0 | 3.14 | Integration suite | 199 | 0 | 0 |
+| 2026.12.0 | 3.14 | Integration suite | 199 | 0 | 0 |
+| 2026.12.2 | 3.14 | Integration suite | 199 | 0 | 0 |
 
-## 1.6.0 · Credentials and legacy adapters
+## Remaining hardware and account checks
 
-- **Migrate to token-only storage** ([upstream #37](https://github.com/jjustinwilson/comfort_HA/issues/37), [upstream #43](https://github.com/jjustinwilson/comfort_HA/pull/43)). [Config flow](custom_components/kumo_cloud/config_flow.py) still saves passwords and [setup](custom_components/kumo_cloud/__init__.py) uses them as a fallback. Use passwords only during interactive login or reauthentication. Remove legacy passwords after successful authentication and persistence of replacement tokens. Test new installs, interrupted migration, restart, concurrent token rotation and revoked credentials. Keep entry and entity IDs stable. Explain when users will need to sign in again.
-- **Verify legacy connection flags** ([upstream #36](https://github.com/jjustinwilson/comfort_HA/issues/36), [upstream #41](https://github.com/jjustinwilson/comfort_HA/pull/41)). Collect sanitized examples for `isIoT=false`, true and missing. Compare successful polls with confirmed device connectivity. Keep the five-minute, timezone-aware telemetry check for false or absent connection flags. A repeated stale record must never extend that window. Test failed polls, empty details and recovery before changing availability rules.
+Use [the evidence guide](EVIDENCE.md) to record sanitized observations.
+These checks concern real equipment and vendor behavior. Keep the current
+defaults until the evidence supports a change.
 
-## Working alongside the built-in integration
+| Open question | Evidence to collect |
+| --- | --- |
+| Standby and HVAC activity | Compare cloud detail, status and pushes with LAN standby and the app during startup, heating, cooling and idle. Include delayed readings. Keep temperature-based inference. |
+| Temperature offsets | Compare a nonzero `roomTempDisplayOffset` with simultaneous adapter, indoor, wireless and app readings in °C and °F. Establish units and sign before correcting readings. |
+| Legacy availability | Compare connected and disconnected units with true, false and missing `isIoT`. Keep the five-minute telemetry limit for false or missing connection flags. |
+| Kumo Station | Verify cloud station identity, outdoor temperature, Wi-Fi signal and their units. Cover absent, multiple, stale, zero and negative readings before adding sensors. |
+| Models, fans and vanes | Compare model names with nameplates and pair each app label with its returned API value. Verify speed counts and quiet, auto and swing behavior before changing mappings. |
+| Multi-site sessions | Check whether signing in or refreshing tokens for a second site invalidates the first session. Verify both sites after a restart. |
+| Reconnects and acknowledgements | Compare app, push and poll timing after reconnects and physical remote overrides. Observe how quickly a manual change appears. Never repeat a command just to measure a lost acknowledgement. |
 
-The [built-in Mitsubishi Comfort integration](https://www.home-assistant.io/integrations/mitsubishi_comfort/) controls indoor units over the LAN. The cloud integration can serve remote properties and provide additional sensors where Home Assistant already handles local control. The proposals below have no assigned release. The 1.4.5 plan covers translated errors, and 1.5.0 covers independent device refreshes.
+### Deferred design work
 
-### Optional sensors-only mode · Medium priority
+- Use [Sensors only](README.md#use-cloud-sensors-with-local-climate-control) alongside
+  the [built-in LAN integration](https://www.home-assistant.io/integrations/mitsubishi_comfort/)
+  when one site needs local control. Revisit automatic fallback only with a
+  clear owner for each unit and a way to reconcile state after recovery.
+  Never resend an uncertain command over the other connection.
+- Defer schedules, new device associations and per-device model overrides
+  until the API behavior, identities and recovery paths are verified.
+- Keep the Mitsubishi Fahrenheit table and current rounding rule. For
+  example, 68.9 °F selects 69 °F (21 °C). Revisit fractional inputs with
+  paired app and API observations around conversion boundaries.
 
-Let a household use `mitsubishi_comfort` for local climate control and `kumo_cloud` for monitoring without adding a second thermostat for each zone.
+## Planning history
 
-- Offer **Sensors only** per configuration entry during setup and in integration options. Keep **Climate and sensors** as the default for new and existing installations. Allow either mode without requiring the built-in integration.
-- In sensors-only mode, load the sensor platform and skip cloud climate entities. Keep Socket.IO updates, polling fallback and diagnostics. Retain room temperature, humidity, Wi-Fi signal, firmware, filter reminders and supported wireless sensor readings, including battery and signal strength.
-- Verify that setup, mode changes, reconnects and reloads send no HVAC commands in sensors-only mode. Test a cloud outage alongside local control. The cloud integration must leave the built-in entities untouched.
-- Test switching both ways and restarting. Preserve sensor IDs and history, restore the original cloud climate IDs when re-enabled, and avoid duplicate subscriptions. Explain that automations targeting a cloud thermostat need to be reassigned before disabling it.
-
-### Other proposals
-
-- **High priority · Verify reported standby.** The [built-in climate entity](https://github.com/home-assistant/core/blob/2026.12.2/homeassistant/components/mitsubishi_comfort/climate.py) uses the unit’s standby flag to report idle. Look for an equivalent in sanitized cloud detail, status and push records. Compare transitions against local readings during startup, idle and heating or cooling. Keep temperature-based inference when evidence is missing or stale. Avoid treating either signal as proof of compressor operation.
-- **Medium priority · Home Assistant Repairs.** Raise one actionable issue for persistent, user-correctable problems such as unsupported adapter configurations. Use the existing reauthentication flow for expired credentials. Test that transient failures stay quiet, repeated errors do not create duplicates and recovery clears the issue.
-- **Medium priority · Investigate Kumo Station.** Verify whether the cloud exposes outdoor temperature and Wi-Fi signal, how to identify the station and which units the readings use. Require sanitized examples and tests for missing data before adding read-only sensors.
-- **Long term · Evaluate optional local control with cloud fallback.** Compare the benefit with running sensors-only mode alongside the built-in integration. Preserve cloud-only operation for remote sites. Define which connection controls each unit and how state is reconciled after recovery. Test lost acknowledgements and never replay a command over the other connection when delivery is uncertain.
-
-## Existing coverage and remaining work
-
-The release baseline is [v1.4.3](https://github.com/JoeQuantum/comfort_HA/releases/tag/v1.4.3).
-
-- **1.4.2** introduced the bounded recent-telemetry fallback for false offline reports and HA temperature API fixes.
-- **1.4.3** included [#4](https://github.com/JoeQuantum/comfort_HA/pull/4). Preserve combined commands, bounded authentication recovery, pending-state expiry, read ordering, profile retention, native Celsius handling and diagnostic redaction.
-- **Other protections to retain** include native climate humidity, safe handling of malformed timestamps, distinct authentication and transport errors, and the release workflow that attaches `kumo_cloud.zip`.
-
-The November 13 review covered 24 issues and 21 pull requests in [the original repository](https://github.com/jjustinwilson/comfort_HA). Its reproductions used a pre-1.4.3 snapshot. Treat them as regression cases and leads. Confirm each on current code before describing it as a defect.
-
-### Compatibility and configuration
-
-- Verify the oldest advertised HA version by importing both platforms and exercising setup. Check availability of `AddConfigEntryEntitiesCallback` on that baseline. The CI matrix alone cannot establish minimum-version support.
-- Evaluate multiple sites under one account. Site selection currently precedes a username-based unique ID. Design a migration that keeps existing entries and entity identities stable, prevents duplicate sites and supports reauthentication. Test two sites, renamed sites and reload.
-- Check model and fan capabilities across profiles. Compare the vendor description with independently verified model metadata. If user overrides are needed, design a generic opt-in mechanism with a fallback. Keep installation-specific mappings private.
-- Investigate model-specific fan and vane labels with sanitized examples. Require evidence for schedule controls and new device associations before exposing them. Inferred HVAC activity cannot establish compressor operation.
-
-## Release evidence
-
-The initial December 20 review used isolated methods. The current stack
-has since run against installed Home Assistant packages with synthetic cloud
-responses. These are integration regression tests, separate from the HA
-Core project suite and physical-device testing.
-
-| Home Assistant | Python | Local result | Failures | Skips |
-| --- | --- | --- | --- | --- |
-| 2025.1.0 | 3.12 | 1 setup smoke test passed | 0 | 0 |
-| 2026.10.0 | 3.14 | 195 passed | 0 | 0 |
-| 2026.11.0 | 3.14 | 195 passed | 0 | 0 |
-| 2026.12.0 | 3.14 | 195 passed | 0 | 0 |
-| 2026.12.2 | 3.14 | 195 passed | 0 | 0 |
-
-GitHub Tests and HACS Validation passed on #10 through #18. Check the
-final review branch and rerun after integration. A passing workflow does
-not establish the hardware observations in EVIDENCE.md.
-
-Run the [documented checks](AGENTS.md) against the exact candidate. Keep a regression for older failed readbacks arriving after a successful poll, empty profile refreshes and DHCP discovery-key redaction. Record results separately for every Home Assistant version in the [CI matrix](.github/workflows/tests.yml) and report HACS status. Separately document any authorized live observations, including comparison with the vendor app, reconnects and command acknowledgement. Keep releases and hardware operations separate from automated regression runs.
+The [December review baseline](https://github.com/JoeQuantum/comfort_HA/blob/b234474967a8ce8ded2933e6b6a75db5de8cfa7e/ROADMAP.md)
+preserves the original acceptance criteria and links to individual upstream
+reports. It drew on [11 issues](https://github.com/jjustinwilson/comfort_HA/issues?q=is%3Aissue+updated%3A2026-03-20..2026-12-20)
+and [14 pull requests](https://github.com/jjustinwilson/comfort_HA/pulls?q=is%3Apr+updated%3A2026-03-20..2026-12-20)
+active in the upstream repository from March 20 through December 20, 2026.
