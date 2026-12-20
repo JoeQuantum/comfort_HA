@@ -1,29 +1,53 @@
 # Changelog
 
-## [Unreleased]
+## [1.5.0] - 2026-12-20
+
+### Upgrading from 1.4.3
+
+- Update the integration and restart Home Assistant. Keep the existing
+  entry to preserve entity IDs. Climate and sensors remain enabled by default.
+- Existing entries remove the stored password after verifying the saved
+  tokens. If tokens are missing or revoked, follow Home Assistant’s sign-in
+  prompt. Older backups may still contain your password.
+- To use local climate controls alongside cloud monitoring, reassign any
+  automations and dashboard controls that target the cloud thermostat before
+  selecting **Sensors only** in the site’s integration options. Switching
+  back restores the cloud thermostat with the same unique ID.
+- Commands to one unit wait five seconds after the previous send attempt.
+  Compatible settings can share a request. Other units have independent
+  queues. Changes appear after cloud acceptance and remain pending until
+  confirmed or until the two-minute timeout.
+
+### Known limitation
+
+- Multi-site setup and reloads were tested with simulated sites. We have
+  not verified whether signing in or refreshing tokens for a second site
+  affects the first session on a live Mitsubishi account.
 
 ### Added
 
 - Live Socket.IO updates with independent one-minute polling and automatic
-  resubscription after a disconnect.
+  resubscription after a disconnect. Thanks to @kris-anderson for PR #6.
 - Per-unit command queues, concurrent polling, shared rate-limit handling
   and diagnostics for reading sources and availability.
 - Optional sensors-only mode and separate site entries for one account.
+  Add the integration again to select another site.
 - Repairs warning for persistent incomplete adapter records.
 
 ### Changed
 
-- New sign-ins save tokens. Existing passwords are removed after token
-  verification. Missing or revoked tokens require interactive sign-in.
+- New sign-ins store tokens and discard the password.
 - Fan and vane options follow explicit profile capabilities. The device
   model falls back to its material code when the description is absent.
 
 ### Fixed
 
-- Adapted Jack Mathews’ cleanup from PR #9. Removing a unit clears pending
-  settings and queued commands so old targets cannot be resent when it returns.
+- Adapted Jack Mathews’ per-unit scheduling and removal cleanup from PR #9.
+  Removing a unit clears pending settings and queued commands so old targets
+  cannot be resent when it returns.
 - Validate explicit and inherited setpoints together and explain cloud
-  rejections. Resolve preserved values again when queued commands run.
+  rejections in English and French. Resolve preserved values again when
+  queued commands run. Recover after an immediate rejection.
 - Restore platform imports and options reloads on HA 2025.1.0.
 - Keep serial numbers and raw cloud error text out of device logs.
 - Room temperature now uses the same accepted reading on both entities.
