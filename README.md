@@ -174,6 +174,12 @@ Temporary failures or empty responses from the optional device-profile endpoint
 retain the last valid capabilities and temperature limits, allowing controls to
 continue working. A successful profile refresh replaces the cached profile.
 
+Every outgoing setpoint, including the other target preserved on a mode
+change, must be finite, within the device limits and on a 0.5 °C step.
+An invalid auto range stops the entire command. For increment errors the
+integration reports which target needs correction without logging the
+cloud response.
+
 ### Temperature conversion
 
 Mitsubishi systems store temperatures in 0.5 °C steps but use a proprietary
@@ -186,7 +192,8 @@ table fall back to standard conversion.
 When Home Assistant uses Celsius, readings and setpoints stay in Celsius and
 use 0.5 °C setpoint steps. Changing HA's unit system updates the climate entity's
 conversion behavior without requiring a reload. Fractional Fahrenheit inputs
-retain the existing nearest-whole-Fahrenheit lookup behavior within the table.
+use the nearest whole Fahrenheit entry within the table. For example,
+68.9 °F selects 69 °F, which Mitsubishi maps to 21 °C.
 
 ### Authentication failures
 

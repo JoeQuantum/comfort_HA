@@ -19,10 +19,12 @@ from homeassistant.components.climate.const import (
 )
 from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .api import CommandRejected
 from .const import (
+    DOMAIN,
     OPERATION_MODE_AUTO,
     OPERATION_MODE_AUTO_COOL,
     OPERATION_MODE_AUTO_HEAT,
@@ -471,12 +473,14 @@ class KumoCloudClimate(KumoCloudEntity, ClimateEntity):
 
     async def _send_command_and_refresh(self, commands: dict[str, Any]) -> None:
         """Send command, cache it to prevent bounce, and refresh."""
-        _LOGGER.debug(
-            "HA sending command to %s: %s", self.device.device_serial, commands
-        )
-
-        # Send the command and refresh the device
-        await self.device.send_command(commands)
+        try:
+            await self.device.send_command(commands)
+        except CommandRejected as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key=err.key,
+                translation_placeholders={"device": self.device.name},
+            ) from None
 
         # Write state again after refresh
         self.async_write_ha_state()
@@ -502,6 +506,7 @@ class KumoCloudClimate(KumoCloudEntity, ClimateEntity):
                 if sp_heat is not None:
                     commands["spHeat"] = sp_heat
 
+                self.device.validate_command(commands)
                 await self._send_command_and_refresh(commands)
 
         remember_last_hvac_mode(self.hass, self._attr_unique_id, hvac_mode)
@@ -543,35 +548,13 @@ class KumoCloudClimate(KumoCloudEntity, ClimateEntity):
         else:
             return
 
-        profile = self.device.profile_data
-        profile = (
-            (profile[0] if isinstance(profile, list) else profile) if profile else {}
-        )
-        for field, setting in (("spHeat", "heat"), ("spCool", "cool")):
-            if field not in commands:
-                continue
-            value = commands[field]
-            minimum = profile.get("minimumSetPoints", {}).get(setting, 16)
-            maximum = profile.get("maximumSetPoints", {}).get(setting, 30)
-            if (
-                value is None
-                or not math.isfinite(value)
-                or not minimum <= value <= maximum
-            ):
-                raise ServiceValidationError(
-                    f"{setting} setpoint is outside the supported range"
-                )
-        if mode == HVACMode.HEAT_COOL and commands["spHeat"] >= commands["spCool"]:
-            raise ServiceValidationError(
-                "The heat setpoint must be below the cool setpoint"
-            )
-
         # Preserve the other band's value; never change modes before validation.
         for field in ("spHeat", "spCool"):
             if field not in commands and state.get(field) is not None:
                 commands[field] = state[field]
         if ATTR_HVAC_MODE in kwargs:
             commands["operationMode"] = HVAC_TO_KUMO_MODE[mode]
+        self.device.validate_command(commands)
         await self._send_command_and_refresh(commands)
         if ATTR_HVAC_MODE in kwargs:
             remember_last_hvac_mode(self.hass, self._attr_unique_id, mode)
@@ -624,6 +607,7 @@ class KumoCloudClimate(KumoCloudEntity, ClimateEntity):
         if sp_heat is not None:
             commands["spHeat"] = sp_heat
 
+        self.device.validate_command(commands)
         await self._send_command_and_refresh(commands)
 
     async def async_turn_off(self) -> None:

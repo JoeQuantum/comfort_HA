@@ -37,6 +37,20 @@ class KumoCloudConnectionError(KumoCloudError):
     """Connection error."""
 
 
+class CommandRejected(KumoCloudConnectionError):
+    """Expose only known command codes, never the cloud response."""
+
+    def __init__(self, body: Any) -> None:
+        error = body.get("error") if isinstance(body, dict) else None
+        code = error.get("commands") if isinstance(error, dict) else error
+        self.key = "command_rejected"
+        if code == "invalidSpHeatIncrement":
+            self.key = "heat_increment"
+        elif code == "invalidSpCoolIncrement":
+            self.key = "cool_increment"
+        super().__init__("Cloud rejected the command")
+
+
 class KumoCloudAPI:
     """Kumo Cloud API client."""
 
@@ -241,6 +255,12 @@ class KumoCloudAPI:
                         async with self.session.post(
                             url, headers=headers, json=data
                         ) as response:
+                            if response.status in (400, 422):
+                                try:
+                                    body = await response.json()
+                                except (aiohttp.ClientError, ValueError):
+                                    body = None
+                                raise CommandRejected(body)
                             response.raise_for_status()
                             if response.content_type == "application/json":
                                 return await response.json()
@@ -353,5 +373,5 @@ class KumoCloudAPI:
             or response.get("error")
             or response.get("errors")
         ):
-            raise KumoCloudConnectionError("Cloud rejected the command")
+            raise CommandRejected(response)
         return response
