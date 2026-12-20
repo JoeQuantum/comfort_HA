@@ -61,3 +61,40 @@ class ConfigFlowTests(HATestCase):
             self.assertTrue(form["data_schema"]({})["sensors_only"])
             result = await options.async_step_init({"sensors_only": False})
             self.assertFalse(result["data"]["sensors_only"])
+
+    async def test_renamed_site_already_owned_by_legacy_entry(self):
+        old = SimpleNamespace(data={"site_id": "site-a"}, unique_id=self.user["username"])
+        self.info["sites"][0]["name"] = "Renamed"
+        with patch.object(self.flow, "_async_current_entries", return_value=[old]):
+            result = await self.flow.async_step_user(self.user)
+        self.assertEqual(result["reason"], "already_configured")
+        self.assertEqual(old.unique_id, self.user["username"])
+
+    async def test_second_site_separate_identity_and_options(self):
+        self.info["sites"].append({"id": "site-b", "name": "Other"})
+        old = SimpleNamespace(data={"site_id": "site-a"}, unique_id=self.user["username"])
+        with patch.object(self.flow, "_async_current_entries", return_value=[old]):
+            form = await self.flow.async_step_user({**self.user, "sensors_only": True})
+            self.assertEqual(form["step_id"], "site")
+            result = await self.flow.async_step_site({"site_id": "site-b"})
+        self.assertEqual(result["data"]["site_id"], "site-b")
+        self.assertTrue(result["options"]["sensors_only"])
+        self.assertEqual(self.flow.unique_id, "site:site-b")
+
+    async def test_duplicate_selection_rechecked_before_create(self):
+        self.info["sites"].append({"id": "site-b", "name": "Other"})
+        await self.flow.async_step_user(self.user)
+        old = SimpleNamespace(data={"site_id": "site-b"}, unique_id="site:site-b")
+        with patch.object(self.flow, "_async_current_entries", return_value=[old]):
+            result = await self.flow.async_step_site({"site_id": "site-b"})
+        self.assertEqual(result["reason"], "already_configured")
+
+    async def test_reauth_cannot_redirect_a_site(self):
+        entry = SimpleNamespace(data={**self.user, "site_id": "site-b"})
+        with (
+            patch.object(self.flow, "_get_reauth_entry", return_value=entry),
+            patch.object(self.flow, "async_update_reload_and_abort") as update,
+        ):
+            result = await self.flow.async_step_reauth_confirm({"password": "replacement"})
+        update.assert_not_called()
+        self.assertEqual(result["errors"]["base"], "site_missing")

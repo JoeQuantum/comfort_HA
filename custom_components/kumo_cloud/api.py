@@ -21,6 +21,7 @@ from .const import (
     API_APP_VERSION,
     API_BASE_URL,
     API_VERSION,
+    DOMAIN,
     TOKEN_EXPIRY_MARGIN,
     TOKEN_REFRESH_INTERVAL,
 )
@@ -81,20 +82,24 @@ class KumoCloudAPI:
         self.token_expires_at: datetime | None = None
         self._on_token_update = on_token_update
         self._refresh_lock = asyncio.Lock()
-        self._retry_at = 0.0
+        self._cooldowns: dict[str, float] = hass.data.setdefault(DOMAIN, {}).setdefault(
+            "account_cooldowns", {}
+        )
         self._token_generation = 0
         self._auth_failed = False
 
     def _throttle(self, error: ClientResponseError, attempt: int) -> None:
         header = (error.headers or {}).get("Retry-After", "")
         delay = _retry_delay(header, attempt) + uniform(0.05, 0.35)
-        self._retry_at = max(self._retry_at, monotonic() + delay)
+        account = (self.username or "").strip().casefold()
+        self._cooldowns[account] = max(self._cooldowns.get(account, 0), monotonic() + delay)
 
     async def _wait_for_account(self) -> None:
         """Honor long cooldowns by deferring work to the next poll."""
         deadline = monotonic() + 10
-        while (delay := self._retry_at - monotonic()) > 0:
-            if self._retry_at > deadline:
+        account = (self.username or "").strip().casefold()
+        while (delay := self._cooldowns.get(account, 0) - monotonic()) > 0:
+            if self._cooldowns[account] > deadline:
                 raise KumoCloudConnectionError("Cloud account rate limited")
             await asyncio.sleep(delay)
 
@@ -132,6 +137,7 @@ class KumoCloudAPI:
             "appVersion": API_APP_VERSION,
         }
 
+        self.username = username
         await self._wait_for_account()
         try:
             async with asyncio.timeout(30):
@@ -143,7 +149,6 @@ class KumoCloudAPI:
                     response.raise_for_status()
                     result = await response.json()
 
-                    self.username = username
                     self._store_tokens(result["token"])
 
                     return result

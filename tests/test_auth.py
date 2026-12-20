@@ -205,6 +205,26 @@ class APIAuthTests(HATestCase):
         self.assertEqual(self.session.post.call_count, 2)
         self.persist.assert_called_once()
 
+    async def test_sites_share_throttling_only_for_the_same_account(self):
+        self.api.username = "Test@example.invalid"
+        self.session.get.return_value = Response(429, retry="60")
+        with self.assertRaises(KumoCloudConnectionError):
+            await self.api.get_sites()
+        with patch(
+            "custom_components.kumo_cloud.api.async_get_clientsession",
+            return_value=self.session,
+        ):
+            other = KumoCloudAPI(self.hass)
+        other.access_token = "separate-token"
+        other.username = "test@example.invalid"
+        self.session.get.return_value = Response()
+        with self.assertRaises(KumoCloudConnectionError):
+            await other.get_sites()
+        other.username = "another@example.invalid"
+        await other.get_sites()
+        self.assertEqual(self.session.get.call_count, 2)
+        self.assertEqual(self.api.access_token, "old-access")
+
     async def test_short_throttle_is_bounded(self):
         self.session.get.return_value = Response(429, retry="0")
         with self.assertRaises(KumoCloudConnectionError):

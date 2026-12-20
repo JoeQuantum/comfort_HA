@@ -28,11 +28,13 @@
     "error": {
       "invalid_auth": "Invalid credentials. Please check your username and password.",
       "cannot_connect": "Unable to connect to Kumo Cloud. Please check your internet connection.",
-      "unknown": "An unexpected error occurred. Please try again."
+      "unknown": "An unexpected error occurred. Please try again.",
+      "site_missing": "This account no longer has access to the configured site. Check access in Comfort."
     },
     "abort": {
-      "already_configured": "This account is already configured.",
-      "reauth_successful": "Re-authentication successful."
+      "already_configured": "This site is already configured.",
+      "reauth_successful": "Re-authentication successful.",
+      "no_sites": "This account has no sites."
     }
   },
   "options": {
