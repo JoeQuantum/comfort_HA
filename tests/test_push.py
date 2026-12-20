@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
 from helpers import IntegrationTestCase, detail
+from homeassistant.components.climate import HVACMode
 from socketio.exceptions import ConnectionError as SocketConnectionError
 
 from custom_components.kumo_cloud.api import (
@@ -212,6 +213,46 @@ class PushTests(IntegrationTestCase):
         self.coordinator.cache_command("unit-a", "spCool", 22.5)
         await self.update(spCool=22.5)
         self.assertEqual(self.coordinator.pending_commands("unit-a"), {})
+
+    async def test_pushed_placeholder_keeps_previous_values(self):
+        await self.start()
+        await self.update(
+            operationMode="unset", fanSpeed="unset", roomTemp=0, spCool=24
+        )
+        self.assertEqual(self.entity.hvac_mode, HVACMode.COOL)
+        self.assertEqual(self.device.device_data["roomTemp"], 22)
+        self.assertEqual(self.device.device_data["fanSpeed"], "auto")
+        self.assertEqual(self.device.zone_data["adapter"]["roomTemp"], 22)
+        self.assertEqual(self.device.device_data["spCool"], 24)  # A real field.
+
+    async def test_partial_pushed_placeholder_drops_its_room_temp(self):
+        await self.start()
+        await self.update(roomTemp=0, fanSpeed="unset")
+        self.assertEqual(self.device.device_data["roomTemp"], 22)
+        self.assertEqual(self.device.device_data["fanSpeed"], "auto")
+        await self.update(roomTemp=0)  # Alone, 0 is a reading.
+        self.assertEqual(self.device.device_data["roomTemp"], 0)
+
+    async def test_room_temp_zero_beside_unset_vane_is_a_reading(self):
+        await self.start()
+        await self.update(roomTemp=0, airDirection="unset")
+        self.assertEqual(self.device.device_data["roomTemp"], 0)
+        self.assertNotIn("airDirection", self.device.device_data)
+
+    async def test_placeholder_read_keeps_the_held_stamp(self):
+        """A push is ordered against the last real value, not the placeholder."""
+        await self.start()
+        self.api.get_device_details.side_effect = lambda _: detail(
+            operationMode="unset", updatedAt=stamp(120)
+        )
+        await self.coordinator.async_refresh()
+        self.assertEqual(self.device.device_data["operationMode"], "cool")
+        # Older than the real read: dropped.
+        await self.update(operationMode="heat", updatedAt=stamp(-60))
+        self.assertEqual(self.device.device_data["operationMode"], "cool")
+        # Between the real read and the placeholder: applied.
+        await self.update(operationMode="dry", updatedAt=stamp(60))
+        self.assertEqual(self.device.device_data["operationMode"], "dry")
 
     async def test_status_event_feeds_existing_offline_detection(self):
         await self.start()
