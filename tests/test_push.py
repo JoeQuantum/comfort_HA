@@ -728,3 +728,14 @@ class PushTests(IntegrationTestCase):
         await self.update(roomTemp=18, standby=False)
         self.assertFalse(observations["push_standby"])
         self.assertEqual(self.entity.hvac_action, HVACAction.IDLE)
+
+    async def test_standby_metadata_is_not_a_live_transition(self):
+        await self.start()
+        before = self.entity.hvac_action
+        await self.update(displayConfig={"standby": True}, hasStandby=True)
+        self.assertNotIn("push_standby", self.coordinator.observations["unit-a"])
+        self.assertEqual(self.entity.hvac_action, before)
+        await self.update(standby=False)
+        await self.update(displayConfig={"standby": True})
+        self.assertFalse(self.coordinator.observations["unit-a"]["push_standby"])
+        self.assertEqual(self.entity.hvac_action, before)

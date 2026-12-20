@@ -205,3 +205,18 @@ class DiagnosticsTests(IntegrationTestCase):
             await self.coordinator.async_refresh_device("unit-a")
         self.assertNotIn("unit-a", str(logs.output))
         self.assertNotIn("private-response", str(logs.output))
+
+    async def test_nonzero_display_offset_is_informational(self):
+        entry = SimpleNamespace(runtime_data=self.coordinator, as_dict=dict)
+        for offset in (-1.5, 1.5):
+            with self.subTest(offset=offset):
+                self.coordinator.device_statuses["unit-a"] = {
+                    "roomTempDisplayOffset": offset
+                }
+                exported = await async_get_config_entry_diagnostics(self.hass, entry)
+                readings = exported["observations"]["device_1"]
+                self.assertEqual(readings["roomTempDisplayOffset"], offset)
+                self.assertEqual(readings["device_room_temp"], 22)
+                self.assertEqual(readings["displayed_room_temp"], 22)
+                self.assertEqual(self.device.room_temperature, 22)
+                self.api.send_command.assert_not_awaited()

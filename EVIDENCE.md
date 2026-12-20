@@ -30,6 +30,28 @@ Keep the comparison time relative to the first observation and replace all
 account, site, zone and device identifiers with fictitious labels. Exclude
 credentials, network information, property names and raw diagnostic files.
 
+### What public records establish
+
+- A [public legacy fixture](https://github.com/hughobrien/comfortd/blob/f138bc5337040aa56f983f98164b5b7129114be6/pkg/kumo/kumotest/fixtures/device_house.json)
+  pairs `isIoT=false` with `connected=true`. Together with upstream #36,
+  this rules out treating adapter type as a connection state. The synthetic
+  transition test uses the same device timestamp for a positive and then
+  a negative report, and requires fresh telemetry for recovery.
+- The [v3 device example](https://github.com/dlarrick/pykumo/blob/e756fd2e52e28dc7410fb0a1b4e0b96bfca254f9/Cloud_api_v3.md)
+  places `standby` inside `displayConfig`. The profile has a separate
+  `hasStandby` capability. Neither field has been verified as a live
+  operating signal. The push regression keeps both separate from a
+  top-level boolean observation.
+- [Another integration](https://github.com/EnumC/ha_kumo_ws/blob/8f4c8ec25487d878a3024ef47079cb6bd9ae0af5/custom_components/ha_kumo_ws/number.py)
+  expresses calibration in Celsius. That does not establish whether
+  cloud `roomTemp` already includes the correction. Diagnostics tests
+  preserve positive and negative offsets without changing the reading.
+- [The v3 API notes](https://github.com/ventz/mitsubishi-comfort-api-kumo/blob/4a3557b082eeb46cb3df0de175ddf5aee93cd0fa/KUMO-API-V3-DOC.md)
+  describe `GET /v3/sites/{site_id}/kumo-station?refresh=false`. The
+  example returns `kumoStationNotFound`. A successful response with
+  verified units is still needed. Do not probe this optional endpoint
+  on every site or infer station presence from a failed request.
+
 ## Models and controls
 
 Use the vendor description with a material-code fallback. A registry value

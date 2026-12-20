@@ -18,7 +18,7 @@ squashing. No release tags are part of this work.
 | [#16](https://github.com/JoeQuantum/comfort_HA/pull/16) | HA 2025.1.0 compatibility and CI | Include the import and options reload fixes in any release containing #14. |
 | [#17](https://github.com/JoeQuantum/comfort_HA/pull/17) | Multiple sites | Preserve existing IDs and check site access on sign-in. |
 | [#18](https://github.com/JoeQuantum/comfort_HA/pull/18) | Profile capabilities and model fallback | Respect explicit exclusions. Verify model-specific labels independently. |
-| Final review | Queue recovery, log privacy, auto-only fan support and reload checks | Include the queue and privacy fixes in any release containing #12. |
+| [#19](https://github.com/JoeQuantum/comfort_HA/pull/19) | Queue recovery, log privacy, auto-only fan support and reload checks | Include the queue and privacy fixes in any release containing #12. |
 
 Do not merge #8 or #9 on top of the overlapping replacements without a
 fresh comparison. The original acceptance criteria below describe the
@@ -111,10 +111,10 @@ Core project suite and physical-device testing.
 | Home Assistant | Python | Local result | Failures | Skips |
 | --- | --- | --- | --- | --- |
 | 2025.1.0 | 3.12 | 1 setup smoke test passed | 0 | 0 |
-| 2026.10.0 | 3.14 | 192 passed | 0 | 0 |
-| 2026.11.0 | 3.14 | 192 passed | 0 | 0 |
-| 2026.12.0 | 3.14 | 192 passed | 0 | 0 |
-| 2026.12.2 | 3.14 | 192 passed | 0 | 0 |
+| 2026.10.0 | 3.14 | 195 passed | 0 | 0 |
+| 2026.11.0 | 3.14 | 195 passed | 0 | 0 |
+| 2026.12.0 | 3.14 | 195 passed | 0 | 0 |
+| 2026.12.2 | 3.14 | 195 passed | 0 | 0 |
 
 GitHub Tests and HACS Validation passed on #10 through #18. Check the
 final review branch and rerun after integration. A passing workflow does
