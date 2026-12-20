@@ -10,13 +10,17 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 
 from .api import KumoCloudAPI, KumoCloudAuthError, KumoCloudConnectionError
-from .const import CONF_ACCESS_TOKEN, CONF_REFRESH_TOKEN, CONF_SITE_ID
+from .const import CONF_ACCESS_TOKEN, CONF_REFRESH_TOKEN, CONF_SENSORS_ONLY, CONF_SITE_ID
 from .coordinator import KumoCloudConfigEntry, KumoCloudDataUpdateCoordinator
 from .push import KumoCloudPush
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS: list[Platform] = [Platform.CLIMATE, Platform.SENSOR]
+def _platforms(coordinator: KumoCloudDataUpdateCoordinator) -> list[Platform]:
+    # Options already contain the new value when HA unloads the old instance.
+    if coordinator.sensors_only:
+        return [Platform.SENSOR]
+    return [Platform.CLIMATE, Platform.SENSOR]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: KumoCloudConfigEntry) -> bool:
@@ -67,11 +71,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: KumoCloudConfigEntry) ->
     coordinator = KumoCloudDataUpdateCoordinator(
         hass, api, entry.data[CONF_SITE_ID], config_entry=entry
     )
+    coordinator.sensors_only = entry.options.get(CONF_SENSORS_ONLY, False)
     await coordinator.async_config_entry_first_refresh()
 
     entry.runtime_data = coordinator
 
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    await hass.config_entries.async_forward_entry_setups(entry, _platforms(coordinator))
 
     # Push complements the poll; setup never waits for or depends on it.
     push = KumoCloudPush(hass, api, coordinator)
@@ -84,4 +89,4 @@ async def async_setup_entry(hass: HomeAssistant, entry: KumoCloudConfigEntry) ->
 
 async def async_unload_entry(hass: HomeAssistant, entry: KumoCloudConfigEntry) -> bool:
     """Unload a config entry."""
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    return await hass.config_entries.async_unload_platforms(entry, _platforms(entry.runtime_data))

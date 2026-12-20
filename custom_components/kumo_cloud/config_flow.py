@@ -7,13 +7,13 @@ from typing import Any
 
 import voluptuous as vol
 
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from homeassistant.config_entries import ConfigFlow, ConfigFlowResult, OptionsFlowWithReload
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
 
 from .api import KumoCloudAPI, KumoCloudAuthError, KumoCloudConnectionError
-from .const import CONF_ACCESS_TOKEN, CONF_REFRESH_TOKEN, CONF_SITE_ID, DOMAIN
+from .const import CONF_ACCESS_TOKEN, CONF_REFRESH_TOKEN, CONF_SENSORS_ONLY, CONF_SITE_ID, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -21,6 +21,7 @@ DATA_SCHEMA_USER = vol.Schema(
     {
         vol.Required(CONF_USERNAME): str,
         vol.Required(CONF_PASSWORD): str,
+        vol.Required(CONF_SENSORS_ONLY, default=False): bool,
     }
 )
 
@@ -59,6 +60,11 @@ class KumoCloudConfigFlow(ConfigFlow, domain=DOMAIN):
         self.data: dict[str, Any] = {}
         self.api: KumoCloudAPI | None = None
 
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry):
+        return KumoOptionsFlow()
+
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
@@ -71,6 +77,7 @@ class KumoCloudConfigFlow(ConfigFlow, domain=DOMAIN):
 
                 self.data[CONF_USERNAME] = user_input[CONF_USERNAME]
                 self.data["sites"] = info["sites"]
+                self.data[CONF_SENSORS_ONLY] = user_input.get(CONF_SENSORS_ONLY, False)
                 self.api = info["api"]
 
                 # If only one site, auto-select it
@@ -132,6 +139,7 @@ class KumoCloudConfigFlow(ConfigFlow, domain=DOMAIN):
 
         return self.async_create_entry(
             title=f"Kumo Cloud - {selected_site['name']}",
+            options={CONF_SENSORS_ONLY: self.data[CONF_SENSORS_ONLY]},
             data={
                 CONF_USERNAME: self.data[CONF_USERNAME],
                 CONF_SITE_ID: self.data[CONF_SITE_ID],
@@ -202,4 +210,21 @@ class KumoCloudConfigFlow(ConfigFlow, domain=DOMAIN):
             step_id="reauth_confirm",
             data_schema=vol.Schema({vol.Required(CONF_PASSWORD): str}),
             errors=errors,
+        )
+
+
+class KumoOptionsFlow(OptionsFlowWithReload):
+    """Reload only for options, never for token updates."""
+
+    async def async_step_init(self, user_input=None) -> ConfigFlowResult:
+        options = self.config_entry.options
+        if user_input is not None:
+            return self.async_create_entry(title="", data={**options, **user_input})
+        return self.async_show_form(
+            step_id="init",
+            data_schema=vol.Schema({
+                vol.Required(
+                    CONF_SENSORS_ONLY, default=options.get(CONF_SENSORS_ONLY, False)
+                ): bool,
+            }),
         )

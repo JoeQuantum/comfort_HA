@@ -300,6 +300,7 @@ class PushTests(IntegrationTestCase):
         self.assertTrue(self.entity.available)
 
     async def test_server_disconnect_reconnects_and_resubscribes(self):
+        self.coordinator.sensors_only = True
         await self.start()
         first = self.client
         await first.drop()
@@ -310,6 +311,7 @@ class PushTests(IntegrationTestCase):
         await self.settle(lambda: len(self.clients) == 2 and self.push.connected)
         self.assertIn(("subscribe", "unit-a"), self.client.emitted)
         self.assertEqual(self.push.connects, 2)
+        self.api.send_command.assert_not_called()
 
     async def test_failed_connects_back_off_to_the_cap(self):
         self.outcomes = ["transport error"] * 8

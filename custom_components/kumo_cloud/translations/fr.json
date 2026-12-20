@@ -9,5 +9,24 @@
     "command_rejected": {
       "message": "Mitsubishi a refusé la commande de {device}. Vérifiez le mode et les réglages dans l’application Comfort."
     }
+  },
+  "config": {
+    "step": {
+      "user": {
+        "data": {
+          "sensors_only": "Capteurs uniquement"
+        }
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "sensors_only": "Capteurs uniquement"
+        },
+        "description": "Réaffectez les automatisations du thermostat cloud avant de passer aux capteurs uniquement."
+      }
+    }
   }
 }

@@ -25,7 +25,7 @@ class SetupTests(HATestCase):
                 "access_token": "old-access",
                 "refresh_token": "old-refresh",
             },
-            async_on_unload=Mock(),
+            async_on_unload=Mock(), options={},
         )
         self.coordinator = SimpleNamespace(async_config_entry_first_refresh=AsyncMock())
         self.push = Mock()
@@ -53,11 +53,12 @@ class SetupTests(HATestCase):
             ) as update,
             patch.object(
                 self.hass.config_entries, "async_forward_entry_setups", new=AsyncMock()
-            ),
+            ) as forward,
             patch(
                 "custom_components.kumo_cloud.KumoCloudPush", return_value=self.push
             ) as push_class,
         ):
+            self.forward = forward
             self.push_class = push_class
             await async_setup_entry(self.hass, self.entry)
             return update
@@ -170,3 +171,20 @@ class SetupTests(HATestCase):
         with self.assertRaises(ConfigEntryAuthFailed):
             await self.setup_entry()
         self.push_class.assert_not_called()
+
+    async def test_mode_switch_and_restart_unload_exact_loaded_platforms(self):
+        from custom_components.kumo_cloud import async_unload_entry
+
+        self.session.get.return_value = http.Response()
+        for mode in (False, True, True, False):
+            self.entry.options = {"sensors_only": mode}
+            await self.setup_entry()
+            expected = ["sensor"] if mode else ["climate", "sensor"]
+            self.forward.assert_awaited_once_with(self.entry, expected)
+            self.entry.options["sensors_only"] = not mode
+            with patch.object(
+                self.hass.config_entries, "async_unload_platforms", new=AsyncMock()
+            ) as unload:
+                await async_unload_entry(self.hass, self.entry)
+                unload.assert_awaited_once_with(self.entry, expected)
+        self.session.post.assert_not_called()
