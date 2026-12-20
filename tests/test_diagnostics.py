@@ -170,7 +170,7 @@ class DiagnosticsTests(IntegrationTestCase):
                 self.assertEqual(discovery.key, key)
 
     async def test_sources_readings_and_failures(self):
-        entry = SimpleNamespace(runtime_data=self.coordinator, as_dict=lambda: {})
+        entry = SimpleNamespace(runtime_data=self.coordinator, as_dict=dict)
         self.api.get_device_details.side_effect = lambda _: {"roomTemp": 23, "connected": True}
         await self.coordinator.async_refresh()
         self.coordinator.device_statuses["unit-a"] = {"roomTempDisplayOffset": 0}
@@ -194,3 +194,29 @@ class DiagnosticsTests(IntegrationTestCase):
         obs = result["observations"]["device_1"]
         self.assertEqual(obs["unavailable_reason"], "device_refresh_failed_or_empty")
         self.assertNotIn("unit-a", json.dumps(result))
+
+    async def test_logs_omit_identifiers_and_untrusted_failure_text(self):
+        from custom_components.kumo_cloud.api import KumoCloudConnectionError
+
+        self.api.get_device_details.side_effect = KumoCloudConnectionError("private-response")
+        with self.assertLogs("custom_components.kumo_cloud", "DEBUG") as logs:
+            self.coordinator.apply_push_update("unit-a", {"fanSpeed": "unset"})
+            self.assertTrue(self.entity.fan_mode)
+            await self.coordinator.async_refresh_device("unit-a")
+        self.assertNotIn("unit-a", str(logs.output))
+        self.assertNotIn("private-response", str(logs.output))
+
+    async def test_nonzero_display_offset_is_informational(self):
+        entry = SimpleNamespace(runtime_data=self.coordinator, as_dict=dict)
+        for offset in (-1.5, 1.5):
+            with self.subTest(offset=offset):
+                self.coordinator.device_statuses["unit-a"] = {
+                    "roomTempDisplayOffset": offset
+                }
+                exported = await async_get_config_entry_diagnostics(self.hass, entry)
+                readings = exported["observations"]["device_1"]
+                self.assertEqual(readings["roomTempDisplayOffset"], offset)
+                self.assertEqual(readings["device_room_temp"], 22)
+                self.assertEqual(readings["displayed_room_temp"], 22)
+                self.assertEqual(self.device.room_temperature, 22)
+                self.api.send_command.assert_not_awaited()

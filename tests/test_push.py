@@ -678,6 +678,7 @@ class PushTests(IntegrationTestCase):
 
     async def test_room_sensor_tracks_climate_across_poll_readback_and_push(self):
         from homeassistant.util.unit_system import METRIC_SYSTEM
+
         from custom_components.kumo_cloud.sensor import KumoCloudTemperatureSensor
 
         self.hass.config.units = METRIC_SYSTEM
@@ -727,3 +728,14 @@ class PushTests(IntegrationTestCase):
         await self.update(roomTemp=18, standby=False)
         self.assertFalse(observations["push_standby"])
         self.assertEqual(self.entity.hvac_action, HVACAction.IDLE)
+
+    async def test_standby_metadata_is_not_a_live_transition(self):
+        await self.start()
+        before = self.entity.hvac_action
+        await self.update(displayConfig={"standby": True}, hasStandby=True)
+        self.assertNotIn("push_standby", self.coordinator.observations["unit-a"])
+        self.assertEqual(self.entity.hvac_action, before)
+        await self.update(standby=False)
+        await self.update(displayConfig={"standby": True})
+        self.assertFalse(self.coordinator.observations["unit-a"]["push_standby"])
+        self.assertEqual(self.entity.hvac_action, before)

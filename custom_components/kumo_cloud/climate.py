@@ -21,7 +21,6 @@ from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
-
 from .api import CommandRejected
 from .const import (
     DOMAIN,
@@ -200,7 +199,7 @@ class KumoCloudClimate(KumoCloudEntity, ClimateEntity):
             profile_data = profile[0] if isinstance(profile, list) else profile
 
             # Check for fan speed support
-            if profile_data.get("numberOfFanSpeeds", 0) > 0:
+            if profile_data.get("numberOfFanSpeeds", 0) > 0 or profile_data.get("hasFanSpeedAuto"):
                 features |= ClimateEntityFeature.FAN_MODE
 
             # Check for vane/swing support
@@ -419,14 +418,7 @@ class KumoCloudClimate(KumoCloudEntity, ClimateEntity):
         device_data = self.device.control_data
         adapter = self.device.zone_data.get("adapter", {})
         fan_speed = device_data.get("fanSpeed", adapter.get("fanSpeed"))
-        _LOGGER.debug(
-            "API returned fanSpeed for %s: %s", self.device.device_serial, fan_speed
-        )
-        ui_label = API_TO_UI_FAN.get(fan_speed, fan_speed)
-        _LOGGER.debug(
-            "HA presenting fan mode for %s as: %s", self.device.device_serial, ui_label
-        )
-        return ui_label
+        return API_TO_UI_FAN.get(fan_speed, fan_speed)
 
     @property
     def fan_modes(self) -> list[str]:
@@ -434,7 +426,7 @@ class KumoCloudClimate(KumoCloudEntity, ClimateEntity):
         profile = self.device.profile_data
         data = (profile[0] if isinstance(profile, list) and profile else profile) or {}
         if data.get("numberOfFanSpeeds") == 0:
-            return []
+            return ["auto"] if data.get("hasFanSpeedAuto") else []
         if data.get("hasFanSpeedAuto") is False:
             return [mode for mode in UI_FAN_ORDER if mode != "auto"]
         return UI_FAN_ORDER.copy()
@@ -447,9 +439,6 @@ class KumoCloudClimate(KumoCloudEntity, ClimateEntity):
         device_data = self.device.control_data
         adapter = self.device.zone_data.get("adapter", {})
         swing = device_data.get("airDirection", adapter.get("airDirection"))
-        _LOGGER.debug(
-            "API returned airDirection for %s: %s", self.device.device_serial, swing
-        )
         return API_TO_UI_VANE.get(swing, swing)
 
     @property

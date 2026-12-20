@@ -10,7 +10,12 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 
 from .api import KumoCloudAPI, KumoCloudAuthError, KumoCloudConnectionError
-from .const import CONF_ACCESS_TOKEN, CONF_REFRESH_TOKEN, CONF_SENSORS_ONLY, CONF_SITE_ID
+from .const import (
+    CONF_ACCESS_TOKEN,
+    CONF_REFRESH_TOKEN,
+    CONF_SENSORS_ONLY,
+    CONF_SITE_ID,
+)
 from .coordinator import KumoCloudConfigEntry, KumoCloudDataUpdateCoordinator
 from .push import KumoCloudPush
 

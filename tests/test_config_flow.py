@@ -22,8 +22,10 @@ class ConfigFlowTests(HATestCase):
             "api": SimpleNamespace(access_token="access", refresh_token="refresh"),
             "sites": [{"id": "site-a", "name": "Home"}],
         }
-        auth = patch("custom_components.kumo_cloud.config_flow.validate_auth",
-                     new=AsyncMock(return_value=self.info))
+        auth = patch(
+            "custom_components.kumo_cloud.config_flow.validate_auth",
+            new=AsyncMock(return_value=self.info),
+        )
         auth.start()
         self.addCleanup(auth.stop)
 
@@ -41,10 +43,15 @@ class ConfigFlowTests(HATestCase):
             patch.object(self.flow, "async_update_reload_and_abort") as update,
         ):
             await self.flow.async_step_reauth_confirm({"password": "replacement"})
-        update.assert_called_once_with(entry, data={
-            "username": self.user["username"], "site_id": "site-a",
-            "access_token": "access", "refresh_token": "refresh",
-        })
+        update.assert_called_once_with(
+            entry,
+            data={
+                "username": self.user["username"],
+                "site_id": "site-a",
+                "access_token": "access",
+                "refresh_token": "refresh",
+            },
+        )
 
     async def test_sensors_only_in_setup_and_options(self):
         from unittest.mock import PropertyMock
@@ -56,14 +63,18 @@ class ConfigFlowTests(HATestCase):
         options.hass = self.hass
         options.handler = "example"
         options.flow_id = "options"
-        with patch.object(type(options), "config_entry", new_callable=PropertyMock, return_value=entry):
+        with patch.object(
+            type(options), "config_entry", new_callable=PropertyMock, return_value=entry
+        ):
             form = await options.async_step_init()
             self.assertTrue(form["data_schema"]({})["sensors_only"])
             result = await options.async_step_init({"sensors_only": False})
             self.assertFalse(result["data"]["sensors_only"])
 
     async def test_renamed_site_already_owned_by_legacy_entry(self):
-        old = SimpleNamespace(data={"site_id": "site-a"}, unique_id=self.user["username"])
+        old = SimpleNamespace(
+            data={"site_id": "site-a"}, unique_id=self.user["username"]
+        )
         self.info["sites"][0]["name"] = "Renamed"
         with patch.object(self.flow, "_async_current_entries", return_value=[old]):
             result = await self.flow.async_step_user(self.user)
@@ -72,7 +83,9 @@ class ConfigFlowTests(HATestCase):
 
     async def test_second_site_separate_identity_and_options(self):
         self.info["sites"].append({"id": "site-b", "name": "Other"})
-        old = SimpleNamespace(data={"site_id": "site-a"}, unique_id=self.user["username"])
+        old = SimpleNamespace(
+            data={"site_id": "site-a"}, unique_id=self.user["username"]
+        )
         with patch.object(self.flow, "_async_current_entries", return_value=[old]):
             form = await self.flow.async_step_user({**self.user, "sensors_only": True})
             self.assertEqual(form["step_id"], "site")
@@ -95,6 +108,8 @@ class ConfigFlowTests(HATestCase):
             patch.object(self.flow, "_get_reauth_entry", return_value=entry),
             patch.object(self.flow, "async_update_reload_and_abort") as update,
         ):
-            result = await self.flow.async_step_reauth_confirm({"password": "replacement"})
+            result = await self.flow.async_step_reauth_confirm(
+                {"password": "replacement"}
+            )
         update.assert_not_called()
         self.assertEqual(result["errors"]["base"], "site_missing")

@@ -6,15 +6,24 @@
 
 - Live Socket.IO updates with independent one-minute polling and automatic
   resubscription after a disconnect.
-
 - Per-unit command queues, concurrent polling, shared rate-limit handling
   and diagnostics for reading sources and availability.
+- Optional sensors-only mode and separate site entries for one account.
+- Repairs warning for persistent incomplete adapter records.
+
+### Changed
+
+- New sign-ins save tokens. Existing passwords are removed after token
+  verification. Missing or revoked tokens require interactive sign-in.
+- Fan and vane options follow explicit profile capabilities. The device
+  model falls back to its material code when the description is absent.
 
 ### Fixed
 
 - Validate explicit and inherited setpoints together and explain cloud
   rejections. Resolve preserved values again when queued commands run.
-
+- Restore platform imports and options reloads on HA 2025.1.0.
+- Keep serial numbers and raw cloud error text out of device logs.
 - Room temperature now uses the same accepted reading on both entities.
   An older snapshot missing humidity preserves newer humidity without
   restoring an obsolete connection flag.

@@ -11,7 +11,9 @@ from custom_components.kumo_cloud import climate, sensor
 
 class AdapterRepairTests(IntegrationTestCase):
     async def test_incomplete_adapter_skipped_until_recovered(self):
-        entry = SimpleNamespace(runtime_data=self.coordinator, entry_id="entry-a", title="Example")
+        entry = SimpleNamespace(
+            runtime_data=self.coordinator, entry_id="entry-a", title="Example"
+        )
         self.coordinator.config_entry = entry
         good = {"id": "zone-a", "adapter": detail()}
         bad = {"id": "zone-b", "adapter": {"connected": False}}
@@ -36,7 +38,9 @@ class AdapterRepairTests(IntegrationTestCase):
             for _ in range(3):
                 await self.coordinator.async_refresh()
             create.assert_called_once()
-            self.assertEqual(create.call_args.kwargs["translation_key"], "incomplete_adapter")
+            self.assertEqual(
+                create.call_args.kwargs["translation_key"], "incomplete_adapter"
+            )
             self.assertNotIn("zone-b", str(create.call_args))
             zones.remove(bad)
             await self.coordinator.async_refresh()

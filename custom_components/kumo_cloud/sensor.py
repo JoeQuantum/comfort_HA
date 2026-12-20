@@ -31,13 +31,12 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.const import (
-    EntityCategory,
     PERCENTAGE,
     SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
+    EntityCategory,
     UnitOfTemperature,
 )
 from homeassistant.core import HomeAssistant
-
 
 from .coordinator import KumoCloudConfigEntry, KumoCloudDevice
 from .entity import KumoCloudEntity
@@ -198,8 +197,8 @@ class KumoCloudFilterReminderSensor(KumoCloudEntity, SensorEntity):
         last_sent = notifications.get("filterDirtyReminderLastSent")
         if last_sent:
             try:
-                return datetime.fromisoformat(last_sent.replace("Z", "+00:00"))
-            except (ValueError, AttributeError):
+                return datetime.fromisoformat(last_sent)
+            except (ValueError, TypeError):
                 return None
         return None
 

@@ -368,3 +368,17 @@ class CommandRejectionTests(IntegrationTestCase):
                 self.assertNotIn("private-value", str(err))
                 self.assertNotIn("unit-a", str(err))
                 self.assertFalse(self.coordinator.cached_commands)
+
+
+class ThrottleHeaderTests(HATestCase):
+    async def test_seconds_http_dates_and_invalid_values(self):
+        from datetime import UTC
+        from email.utils import format_datetime
+
+        from custom_components.kumo_cloud.api import _retry_delay
+
+        self.assertEqual(_retry_delay("17", 1), 17)
+        future = format_datetime(datetime.now(UTC) + timedelta(seconds=120), usegmt=True)
+        self.assertTrue(118 < _retry_delay(future, 1) <= 120)
+        self.assertEqual(_retry_delay("Sat, 01 Jan 2000 00:00:00 GMT", 1), 0)
+        self.assertEqual(_retry_delay("invalid", 1), 2)

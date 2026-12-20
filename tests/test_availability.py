@@ -331,7 +331,7 @@ class CoordinatorAvailabilityTests(IsolatedAsyncioTestCase):
             with self.subTest(flags=flags):
                 start = NOW + timedelta(minutes=10 * i)
                 self.clock.return_value = start
-                self.api.get_device_details.side_effect = lambda key: detail(
+                self.api.get_device_details.side_effect = lambda key, start=start, flags=flags: detail(
                     key, updatedAt=start.isoformat(), **flags
                 )
                 await self.coordinator.async_refresh()
@@ -343,8 +343,30 @@ class CoordinatorAvailabilityTests(IsolatedAsyncioTestCase):
                     self.api.get_device_details.side_effect = failure
                     await self.coordinator.async_refresh()
                     self.assertFalse(self.entity_a.available)
-                self.api.get_device_details.side_effect = lambda key: detail(
+                self.api.get_device_details.side_effect = lambda key, flags=flags: detail(
                     key, updatedAt=self.clock.return_value.isoformat(), **flags
                 )
                 await self.coordinator.async_refresh()
                 self.assertTrue(self.entity_a.available)
+
+    async def test_legacy_flag_does_not_override_connection_transitions(self):
+        """The same legacy adapter can report a positive or negative connection."""
+        record = detail(isIoT=False, connected=True)
+        self.api.get_device_details.side_effect = lambda key: {
+            **record, "deviceSerial": key
+        }
+        self.clock.return_value = NOW + timedelta(minutes=6)
+        await self.coordinator.async_refresh()
+        self.assertTrue(self.entity_a.available)
+
+        # A later negative connection report with the same old telemetry must
+        # take effect, even after a successful poll and an explicit online flag.
+        record["connected"] = False
+        self.clock.return_value += timedelta(seconds=1)
+        await self.coordinator.async_refresh()
+        self.assertFalse(self.entity_a.available)
+
+        self.clock.return_value += timedelta(seconds=1)
+        record["updatedAt"] = self.clock.return_value.isoformat()
+        await self.coordinator.async_refresh()
+        self.assertTrue(self.entity_a.available)

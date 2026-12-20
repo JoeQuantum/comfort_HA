@@ -37,7 +37,10 @@ class CommandQueue:
         explicit = {k: v for k, v in commands.items() if k not in preserve}
         self.waiting.append(Request(explicit, preserve, result))
         if self.worker is None:
-            self.worker = asyncio.create_task(self._run(dispatch))
+            worker = asyncio.create_task(self._run(dispatch))
+            # An eager task can already have finished and cleared self.worker.
+            if not worker.done():
+                self.worker = worker
         # Cancellation withdraws this request only while still queued. Once
         # dispatched, a lost acknowledgement must never cause a second send.
         await result
@@ -53,7 +56,8 @@ class CommandQueue:
             # Preserve order for conflicting writes and across mode changes.
             # Never acknowledge a caller whose value was silently overwritten.
             if batch and (
-                "operationMode" in keys or "operationMode" in item.explicit
+                "operationMode" in keys
+                or "operationMode" in item.explicit
                 or keys.intersection(item.explicit)
             ):
                 break
@@ -78,7 +82,7 @@ class CommandQueue:
                     for request in batch:
                         request.result.cancel()
                     raise
-                except Exception as err:
+                except Exception as err:  # noqa: BLE001 - forward errors to every caller
                     for request in batch:
                         if not request.result.done():
                             request.result.set_exception(err)

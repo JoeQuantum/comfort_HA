@@ -1,5 +1,30 @@
 # Mitsubishi Comfort development roadmap
 
+## Review status
+
+The implementation is staged as dependent pull requests. Review from the
+top down. After merging each base, retarget the next PR to main and rerun
+checks. Preserve commit ancestry or rebase the remaining branches after
+squashing. No release tags are part of this work.
+
+| Review order | Scope | Status |
+| --- | --- | --- |
+| [#10](https://github.com/JoeQuantum/comfort_HA/pull/10) | 1.4.4 readings, humidity and reconnects | Includes Jack Mathews’ changes from #8 with additional fixes. |
+| [#11](https://github.com/JoeQuantum/comfort_HA/pull/11) | 1.4.5 command validation and English and French errors | Keeps the existing Fahrenheit selection policy. |
+| [#12](https://github.com/JoeQuantum/comfort_HA/pull/12) | 1.5.0 command queues, concurrent reads, cooldowns and diagnostics | Alternative to #9. Keep the two-minute window and display changes after acceptance. |
+| [#13](https://github.com/JoeQuantum/comfort_HA/pull/13) | 1.6.0 token migration and legacy adapter regressions | Retain the existing freshness rule. |
+| [#14](https://github.com/JoeQuantum/comfort_HA/pull/14) | Sensors-only setup and options | Optional per site. Climate and sensors remain the default. |
+| [#15](https://github.com/JoeQuantum/comfort_HA/pull/15) | Repairs, standby diagnostics, station and local control evaluation | Ship only evidence-backed behavior. See [hardware checks](EVIDENCE.md). |
+| [#16](https://github.com/JoeQuantum/comfort_HA/pull/16) | HA 2025.1.0 compatibility and CI | Include the import and options reload fixes in any release containing #14. |
+| [#17](https://github.com/JoeQuantum/comfort_HA/pull/17) | Multiple sites | Preserve existing IDs and check site access on sign-in. |
+| [#18](https://github.com/JoeQuantum/comfort_HA/pull/18) | Profile capabilities and model fallback | Respect explicit exclusions. Verify model-specific labels independently. |
+| [#19](https://github.com/JoeQuantum/comfort_HA/pull/19) | Queue recovery, log privacy, auto-only fan support and reload checks | Include the queue and privacy fixes in any release containing #12. |
+
+Do not merge #8 or #9 on top of the overlapping replacements without a
+fresh comparison. The original acceptance criteria below describe the
+starting point at the time of planning. [Evidence and decisions](EVIDENCE.md)
+separate offline findings from the remaining physical checks.
+
 ## Proposed releases
 
 The December 20, 2026 review compared [main at e576e8b](https://github.com/JoeQuantum/comfort_HA/commit/e576e8b9da0066064e78a04bee948f1376c23347) with [11 issues](https://github.com/jjustinwilson/comfort_HA/issues?q=is%3Aissue+updated%3A2026-03-20..2026-12-20) and [14 pull requests](https://github.com/jjustinwilson/comfort_HA/pulls?q=is%3Apr+updated%3A2026-03-20..2026-12-20) active from March 20 through December 20. These versions are planning targets. [#7](https://github.com/JoeQuantum/comfort_HA/pull/7), [#8](https://github.com/JoeQuantum/comfort_HA/pull/8) and [#9](https://github.com/JoeQuantum/comfort_HA/pull/9) targeted main independently. #7 has since merged. #8 and #9 remain open. Recheck each diff after related changes land.
@@ -78,6 +103,21 @@ The November 13 review covered 24 issues and 21 pull requests in [the original r
 
 ## Release evidence
 
-The December 20 review used isolated methods and synthetic responses. It did not run the full Home Assistant suite or test physical devices.
+The initial December 20 review used isolated methods. The current stack
+has since run against installed Home Assistant packages with synthetic cloud
+responses. These are integration regression tests, separate from the HA
+Core project suite and physical-device testing.
+
+| Home Assistant | Python | Local result | Failures | Skips |
+| --- | --- | --- | --- | --- |
+| 2025.1.0 | 3.12 | 1 setup smoke test passed | 0 | 0 |
+| 2026.10.0 | 3.14 | 195 passed | 0 | 0 |
+| 2026.11.0 | 3.14 | 195 passed | 0 | 0 |
+| 2026.12.0 | 3.14 | 195 passed | 0 | 0 |
+| 2026.12.2 | 3.14 | 195 passed | 0 | 0 |
+
+GitHub Tests and HACS Validation passed on #10 through #18. Check the
+final review branch and rerun after integration. A passing workflow does
+not establish the hardware observations in EVIDENCE.md.
 
 Run the [documented checks](AGENTS.md) against the exact candidate. Keep a regression for older failed readbacks arriving after a successful poll, empty profile refreshes and DHCP discovery-key redaction. Record results separately for every Home Assistant version in the [CI matrix](.github/workflows/tests.yml) and report HACS status. Separately document any authorized live observations, including comparison with the vendor app, reconnects and command acknowledgement. Keep releases and hardware operations separate from automated regression runs.

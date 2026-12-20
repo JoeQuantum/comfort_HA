@@ -51,7 +51,9 @@ class MonitoringTests(IntegrationTestCase):
         from custom_components.kumo_cloud.api import KumoCloudConnectionError
 
         self.api.send_command.side_effect = KumoCloudConnectionError("lost response")
-        with patch.object(type(self.hass.services), "async_call", new=AsyncMock()) as local:
+        with patch.object(
+            type(self.hass.services), "async_call", new=AsyncMock()
+        ) as local:
             with self.assertRaises(KumoCloudConnectionError):
                 await self.device.send_command({"spCool": 23})
             await self.coordinator.async_refresh()
