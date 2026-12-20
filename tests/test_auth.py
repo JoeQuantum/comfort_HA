@@ -281,6 +281,7 @@ class CoordinatorAuthTests(IntegrationTestCase):
 
 
 class CommandRejectionTests(IntegrationTestCase):
+    @patch("custom_components.kumo_cloud.commands.SEND_GAP", 0)
     async def test_cloud_validation_translated_without_raw_error(self):
         import json
         from pathlib import Path

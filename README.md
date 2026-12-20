@@ -180,6 +180,15 @@ An invalid auto range stops the entire command. For increment errors the
 integration reports which target needs correction without logging the
 cloud response.
 
+### Command scheduling
+
+Each indoor unit waits five seconds after a cloud write attempt before the next
+write. Different units can send concurrently. Independent changes waiting for
+the same unit can share a request. Conflicting values and mode changes stay in
+order. A mode change picks up accepted targets at dispatch time. Cancelling a
+queued call withdraws it. Once dispatched, the request finishes independently
+and is never replayed because a caller cancelled.
+
 ### Temperature conversion
 
 Mitsubishi systems store temperatures in 0.5 °C steps but use a proprietary

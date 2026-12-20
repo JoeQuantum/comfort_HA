@@ -19,6 +19,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.util import dt as dt_util
 
 from .api import KumoCloudAPI, KumoCloudAuthError, KumoCloudConnectionError
+from .commands import CommandQueue
 from .const import (
     COMMAND_CACHE_TTL,
     DEFAULT_SCAN_INTERVAL,
@@ -154,7 +155,8 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
         self.zone_notifications: dict[str, dict[str, Any]] = {}
 
         self.cached_commands: dict[tuple[str, str], PendingCommand] = {}
-        self.command_locks: dict[str, asyncio.Lock] = {}
+        self.command_queues: dict[str, CommandQueue] = {}
+        self.stopping = False
         self.device_revisions: dict[str, int] = {}
         # When each held device value was current, per field, so an older
         # reading or push cannot replace a newer one.
@@ -516,7 +518,16 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
         self.async_update_listeners()
 
     async def async_shutdown(self) -> None:
-        """Cancel optimistic-state timers when the entry unloads."""
+        """Cancel active and queued work before unloading."""
+        self.stopping = True
+        workers = []
+        for queue in self.command_queues.values():
+            queue.cancel_waiting()
+            if queue.worker:
+                workers.append(queue.worker)
+                queue.worker.cancel()
+        if workers:
+            await asyncio.gather(*workers, return_exceptions=True)
         if self._pending_expiry:
             self._pending_expiry.cancel()
             self._pending_expiry = None
@@ -664,25 +675,37 @@ class KumoCloudDevice:
                     "Auto mode requires a heat setpoint below the cool setpoint"
                 )
 
-    async def send_command(self, commands: dict[str, Any]) -> None:
-        """Serialize writes and publish optimistic settings only after acceptance."""
-        lock = self.coordinator.command_locks.setdefault(
-            self.device_serial, asyncio.Lock()
-        )
-        async with lock:
-            self.validate_command(commands)
-            try:
-                await self.coordinator.api.send_command(self.device_serial, commands)
-            except KumoCloudAuthError as err:
-                self.coordinator.async_auth_failed()
-                raise ConfigEntryAuthFailed("Cloud authentication failed") from err
+    async def send_command(
+        self, commands: dict[str, Any], *, preserve: set[str] | None = None
+    ) -> None:
+        """Queue explicit changes separately from inherited targets."""
+        if self.coordinator.stopping:
+            raise asyncio.CancelledError
+        queue = self.coordinator.command_queues.setdefault(self.device_serial, CommandQueue())
+        await queue.submit(commands, preserve or set(), self._dispatch)
 
-            self.coordinator.next_device_revision(self.device_serial)
-            for command, value in commands.items():
-                self.coordinator.cache_command(self.device_serial, command, value)
-            self.coordinator.async_update_listeners()
+    async def _dispatch(self, commands: dict[str, Any], preserve: set[str]) -> None:
+        coordinator = self.coordinator
+        serial = self.device_serial
+        if serial not in coordinator.devices:
+            raise KumoCloudConnectionError("Device removed while command was waiting")
+        state = self.control_data
+        for key in preserve:
+            if state.get(key) is not None:
+                commands[key] = state[key]
+        self.validate_command(commands)
+        queue = coordinator.command_queues[serial]
+        try:
+            await coordinator.api.send_command(serial, commands)
+        except KumoCloudAuthError as err:
+            coordinator.async_auth_failed()
+            raise ConfigEntryAuthFailed("Cloud authentication failed") from err
+        finally:
+            queue.sent()
 
-            # Failed readback does not make an accepted command a rejected one.
-            # Pending settings remain bounded by their original expiration time.
-            await asyncio.sleep(1)
-            await self.coordinator.async_refresh_device(self.device_serial)
+        coordinator.next_device_revision(serial)
+        for key, value in commands.items():
+            coordinator.cache_command(serial, key, value)
+        coordinator.async_update_listeners()
+        await asyncio.sleep(1)
+        await coordinator.async_refresh_device(serial)
