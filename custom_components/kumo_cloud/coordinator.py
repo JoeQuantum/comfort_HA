@@ -15,6 +15,7 @@ import aiohttp
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, ServiceValidationError
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
@@ -159,6 +160,8 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
         self.command_queues: dict[str, CommandQueue] = {}
         self.stopping = False
         self.sensors_only = False
+        self._incomplete: dict[str, int] = {}
+        self._adapter_issue = False
         self._polls: set[asyncio.Task] = set()
         self.device_revisions: dict[str, int] = {}
         # When each held device value was current, per field, so an older
@@ -303,7 +306,39 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
         self.device_statuses = statuses
         self.zone_notifications = notifications
         self.wireless_sensors = sensors
+        self._check_adapters()
         return self._snapshot()
+
+    def _check_adapters(self) -> None:
+        """Warn once per entry after the same adapter is incomplete for three polls."""
+        if not self.config_entry:
+            return
+        self._incomplete = {
+            z["id"]: self._incomplete.get(z["id"], 0) + 1
+            for z in self.zones
+            if z.get("adapter") and not z["adapter"].get("deviceSerial")
+        }
+        if any(count >= 3 for count in self._incomplete.values()):
+            if not self._adapter_issue:
+                ir.async_create_issue(
+                    self.hass,
+                    DOMAIN,
+                    f"incomplete_adapter_{self.config_entry.entry_id}",
+                    is_fixable=False,
+                    severity=ir.IssueSeverity.WARNING,
+                    translation_key="incomplete_adapter",
+                    translation_placeholders={"entry": self.config_entry.title},
+                )
+                self._adapter_issue = True
+        elif not self._incomplete:
+            self._clear_adapter_issue()
+
+    def _clear_adapter_issue(self) -> None:
+        if self._adapter_issue and self.config_entry:
+            ir.async_delete_issue(
+                self.hass, DOMAIN, f"incomplete_adapter_{self.config_entry.entry_id}"
+            )
+            self._adapter_issue = False
 
     async def async_refresh_device(self, device_serial: str) -> None:
         """Refresh a specific device's data immediately."""
@@ -513,6 +548,7 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
         if self._pending_expiry:
             self._pending_expiry.cancel()
             self._pending_expiry = None
+        self._clear_adapter_issue()
         await super().async_shutdown()
 
 

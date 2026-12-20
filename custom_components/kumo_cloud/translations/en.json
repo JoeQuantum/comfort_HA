@@ -63,5 +63,11 @@
     "command_rejected": {
       "message": "Mitsubishi rejected the command for {device}. Check the mode and settings in the Comfort app."
     }
+  },
+  "issues": {
+    "incomplete_adapter": {
+      "title": "Incomplete adapter for {entry}",
+      "description": "An adapter has no serial number after several polls. Check that each adapter is paired with its zone in the Comfort app, then reload this entry to discover missing entities."
+    }
   }
 }

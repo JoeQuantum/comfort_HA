@@ -1,0 +1,31 @@
+# Mitsubishi Comfort implementation and evidence
+
+## Monitoring and local control
+
+Use one owner for each unit. For sites with reliable LAN control, set the
+cloud entry to **Sensors only** and point controls at the built-in
+integration. Remote sites can keep cloud climate entities. The current
+choice applies to a whole site. A mixed-connectivity site would need
+per-unit ownership before enabling automatic fallback.
+
+The benefit of a second local client would be automatic routing before a
+send. It would also require duplicate pairing, account-to-device mapping
+and ordering between two clocks. Defer that client. Never transfer an
+in-flight command to the other connection. If delivery is unknown, return
+the error and read state again. On recovery, accept fresh reports under
+the existing timestamp rules and let a user make a new request. The
+monitoring tests simulate a lost cloud response and an independent local
+entity during a cloud outage. There is no local writer to fail over to.
+
+## Hardware evidence gates
+
+| Question | Current decision | Evidence needed to change it |
+| --- | --- | --- |
+| Standby | HA 2026.12.2 reads the LAN status flag. Cloud capability and display fields alone cannot tell us the operating state. Keep temperature inference. | Compare time-aligned cloud detail, status, boolean pushes, local standby and the app during startup, active heat or cool and idle. Include a delayed record. |
+| Display offset | Show the reported value without adjusting temperature. A zero cannot establish units or sign. | Compare a nonzero offset and simultaneous adapter, indoor, wireless and app temperatures in both unit systems. |
+| Legacy adapters | [Upstream #36](https://github.com/jjustinwilson/comfort_HA/issues/36) reports fresh data alongside a false flag. Keep five minutes from the actual telemetry timestamp. | Compare connected and disconnected states against an independent observation for legacy and unknown adapters. Synthetic false, true and omitted flags cover expiry, empty data, failure and recovery. |
+| Kumo Station | [pykumo #16](https://github.com/dlarrick/pykumo/issues/16) reports local `eqc.oat` in Celsius. The cloud v3 identifier, temperature, Wi-Fi signal path and units remain unverified. Do not label another device's RSSI as station signal. | Obtain sanitized site, station detail and status records plus independent readings. Require tests for no station, missing values, a real zero, negative readings, stale timestamps and more than one station before exposing sensors. |
+
+Keep the comparison time relative to the first observation and replace all
+account, site, zone and device identifiers with fictitious labels. Exclude
+credentials, network information, property names and raw diagnostic files.

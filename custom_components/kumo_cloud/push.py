@@ -291,6 +291,13 @@ class KumoCloudPush:
                 for key in PUSH_DEVICE_FIELDS
                 if payload.get(key) is not None
             }
+        # Keep boolean evidence for comparison with local readings. Capability
+        # and display configuration fields are not live operating state.
+        if isinstance(payload.get("standby"), bool):
+            self.coordinator.observations.setdefault(serial, {}).update(
+                push_standby=payload["standby"],
+                push_standby_at=(sent or dt_util.utcnow()).isoformat(),
+            )
         self.events += 1
         self.last_event = monotonic()
         if self.coordinator.apply_push_update(serial, changes, sent):
