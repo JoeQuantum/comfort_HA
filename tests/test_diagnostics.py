@@ -168,3 +168,29 @@ class DiagnosticsTests(IntegrationTestCase):
                 self.assertEqual(result["devices"]["device_1"]["roomTemp"], 22)
                 self.assertIs(entry.discovery_keys["dhcp"][0], discovery)
                 self.assertEqual(discovery.key, key)
+
+    async def test_sources_readings_and_failures(self):
+        entry = SimpleNamespace(runtime_data=self.coordinator, as_dict=lambda: {})
+        self.api.get_device_details.side_effect = lambda _: {"roomTemp": 23, "connected": True}
+        await self.coordinator.async_refresh()
+        self.coordinator.device_statuses["unit-a"] = {"roomTempDisplayOffset": 0}
+        self.coordinator.wireless_sensors["unit-a"] = {"temperature": 24}
+        self.coordinator.apply_push_update("unit-a", {"roomTemp": 25})
+        result = await async_get_config_entry_diagnostics(self.hass, entry)
+        self.assertTrue(all(result["versions"].values()))
+        obs = result["observations"]["device_1"]
+        self.assertEqual(obs["source"], "push")
+        self.assertTrue(obs["last_push"] and obs["last_poll"])
+        self.assertEqual(obs["device_room_temp"], 25)
+        self.assertEqual(obs["adapter_room_temp"], 22)
+        self.assertEqual(obs["wireless_temperature"], 24)
+        self.assertEqual(obs["roomTempDisplayOffset"], 0)
+        self.assertIsNone(obs["unavailable_reason"])
+        await self.coordinator.async_refresh_device("unit-a")
+        self.assertEqual(self.coordinator.observations["unit-a"]["source"], "readback")
+        self.api.get_device_details.side_effect = TimeoutError
+        await self.coordinator.async_refresh()
+        result = await async_get_config_entry_diagnostics(self.hass, entry)
+        obs = result["observations"]["device_1"]
+        self.assertEqual(obs["unavailable_reason"], "device_refresh_failed_or_empty")
+        self.assertNotIn("unit-a", json.dumps(result))

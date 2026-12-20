@@ -154,6 +154,7 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
         self.device_statuses: dict[str, dict[str, Any]] = {}
         self.zone_notifications: dict[str, dict[str, Any]] = {}
 
+        self.observations: dict[str, dict[str, Any]] = {}
         self.cached_commands: dict[tuple[str, str], PendingCommand] = {}
         self.command_queues: dict[str, CommandQueue] = {}
         self.stopping = False
@@ -245,11 +246,15 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
             started = dt_util.utcnow()
             detail = await read(self.api.get_device_details, serial) or {}
             adapter = zone["adapter"]
+            observation = self.observations.setdefault(serial, {})
+            observation["adapter_room_temp"] = adapter.get("roomTemp")
             missing = _placeholders(adapter) - detail.keys()
             for field in missing:
                 adapter[field] = self.devices.get(serial, {}).get(field)
             if revision != self.device_revisions.get(serial):
                 return
+            if detail:
+                observation.update(source="poll", last_poll=dt_util.utcnow().isoformat())
             self.device_update_success[serial] = bool(detail)
             detail = self._accept_read(serial, detail, started, missing)
             self._process_pending_commands(serial, detail)
@@ -286,6 +291,7 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
         # A command readback or push may already have superseded a detail.
         self.zones = zones
         self.devices = {s: self.devices.get(s, {}) for s in units}
+        self.observations = {s: self.observations.get(s, {}) for s in units}
         self.device_update_success = {
             s: self.device_update_success.get(s, False) for s in units
         }
@@ -308,6 +314,8 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
             if revision != self.device_revisions.get(device_serial):
                 return
             self.device_update_success[device_serial] = bool(device_detail)
+            if device_detail:
+                self.observations.setdefault(device_serial, {})["source"] = "readback"
             device_detail = self._accept_read(device_serial, device_detail, started)
 
             # Process pending commands for the device
@@ -433,6 +441,9 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
             held[field] = stamp
 
         device_detail = {**current, **changes}
+        self.observations.setdefault(device_serial, {}).update(
+            source="push", last_push=dt_util.utcnow().isoformat()
+        )
         self._process_pending_commands(device_serial, device_detail, changes)
         self._publish_device(device_serial, device_detail)
         return True
@@ -581,30 +592,34 @@ class KumoCloudDevice:
     @property
     def available(self) -> bool:
         """Require a successful refresh and evidence the device is online."""
+        return self.unavailable_reason is None
+
+    @property
+    def unavailable_reason(self) -> str | None:
+        """Explain the same availability decision to diagnostics."""
         zone_data = self.zone_data
         device_data = self.device_data
-        if (
-            not self.coordinator.last_update_success
-            or not self.coordinator.device_update_success.get(self.device_serial, False)
-            or not zone_data
-            or not device_data
-        ):
-            return False
+        if not self.coordinator.last_update_success:
+            return "site_refresh_failed"
+        if not self.coordinator.device_update_success.get(self.device_serial, False):
+            return "device_refresh_failed_or_empty"
+        if not zone_data or not device_data:
+            return "missing_zone_or_detail"
 
         adapter = zone_data.get("adapter", {})
         adapter_connected = adapter.get("connected", False)
         device_connected = device_data.get("connected", adapter_connected)
         if device_connected is True:
-            return True
+            return None
 
         # The cloud can report connected=False for a working device. Only
         # override it when the device response itself has recent telemetry;
         # cached commands, zone metadata, and HTTP fetch time are not proof.
         updated = _parse_updated_at(device_data.get("updatedAt"))
         if updated is None:
-            return False
+            return "missing_or_invalid_telemetry"
         age = (dt_util.utcnow() - updated).total_seconds()
-        return 0 <= age <= DEVICE_TELEMETRY_MAX_AGE
+        return None if 0 <= age <= DEVICE_TELEMETRY_MAX_AGE else "stale_or_future_telemetry"
 
     @property
     def name(self) -> str:
