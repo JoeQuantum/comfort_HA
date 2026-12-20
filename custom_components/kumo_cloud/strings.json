@@ -6,7 +6,8 @@
         "description": "Enter your Kumo Cloud credentials to connect your Mitsubishi climate control system.",
         "data": {
           "username": "Username (Email)",
-          "password": "Password"
+          "password": "Password",
+          "sensors_only": "Sensors only"
         }
       },
       "site": {
@@ -38,7 +39,10 @@
     "step": {
       "init": {
         "title": "Mitsubishi Comfort Options",
-        "description": "Configure options for your Mitsubishi Comfort integration."
+        "description": "Reassign automations that use cloud thermostats before switching to sensors only.",
+        "data": {
+          "sensors_only": "Sensors only"
+        }
       }
     }
   },

@@ -3,6 +3,7 @@
 DOMAIN = "kumo_cloud"
 
 # Config entry keys
+CONF_SENSORS_ONLY = "sensors_only"
 CONF_SITE_ID = "site_id"
 CONF_ACCESS_TOKEN = "access_token"
 CONF_REFRESH_TOKEN = "refresh_token"

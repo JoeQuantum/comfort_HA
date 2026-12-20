@@ -45,3 +45,19 @@ class ConfigFlowTests(HATestCase):
             "username": self.user["username"], "site_id": "site-a",
             "access_token": "access", "refresh_token": "refresh",
         })
+
+    async def test_sensors_only_in_setup_and_options(self):
+        from unittest.mock import PropertyMock
+
+        result = await self.flow.async_step_user({**self.user, "sensors_only": True})
+        self.assertEqual(result["options"], {"sensors_only": True})
+        entry = SimpleNamespace(options=result["options"])
+        options = self.flow.async_get_options_flow(entry)
+        options.hass = self.hass
+        options.handler = "example"
+        options.flow_id = "options"
+        with patch.object(type(options), "config_entry", new_callable=PropertyMock, return_value=entry):
+            form = await options.async_step_init()
+            self.assertTrue(form["data_schema"]({})["sensors_only"])
+            result = await options.async_step_init({"sensors_only": False})
+            self.assertFalse(result["data"]["sensors_only"])

@@ -158,6 +158,7 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
         self.cached_commands: dict[tuple[str, str], PendingCommand] = {}
         self.command_queues: dict[str, CommandQueue] = {}
         self.stopping = False
+        self.sensors_only = False
         self._polls: set[asyncio.Task] = set()
         self.device_revisions: dict[str, int] = {}
         # When each held device value was current, per field, so an older
@@ -664,6 +665,8 @@ class KumoCloudDevice:
         self, commands: dict[str, Any], *, preserve: set[str] | None = None
     ) -> None:
         """Queue explicit changes separately from inherited targets."""
+        if self.coordinator.sensors_only:
+            raise ServiceValidationError("Cloud controls are disabled in sensors-only mode")
         if self.coordinator.stopping:
             raise asyncio.CancelledError
         queue = self.coordinator.command_queues.setdefault(self.device_serial, CommandQueue())

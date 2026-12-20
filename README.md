@@ -61,7 +61,7 @@ automatically.
 
 1. Go to **Settings → Devices & Services → Add Integration**
 2. Search for **Mitsubishi Comfort**
-3. Enter your Kumo Cloud / Comfort app credentials
+3. Enter your Kumo Cloud / Comfort app credentials and optionally select **Sensors only**
 4. Select a site if your account has more than one
 
 All zones in the selected site are discovered automatically. The password is
@@ -74,6 +74,21 @@ the Home Assistant reauthentication prompt to keep the same entities.
 If a Mitsubishi WiFi adapter is already on your network when HA boots, the
 integration will also appear in **Settings → Devices & Services → Discovered**
 as a one-click setup prompt.
+
+### Use cloud sensors with local climate control
+
+Climate and sensors are enabled by default. Choose **Sensors only** at
+setup or under **Settings → Devices & services → Mitsubishi Comfort →
+Configure** for the cloud entry. Reassign automations and dashboard
+controls that target the cloud thermostat before switching. The entry
+reloads and stops providing the cloud climate entity. Switch back to
+restore it with the same unique ID.
+
+Sensor IDs stay the same. Polling, Socket.IO, diagnostics and supported
+wireless sensors continue to work. A cloud outage can still make these
+sensors unavailable. The built-in LAN integration is optional and manages
+its own entities. This integration never sends a failed local command
+through the cloud.
 
 ## Entities created
 
