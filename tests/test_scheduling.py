@@ -111,3 +111,21 @@ class SchedulingTests(IntegrationTestCase):
         self.assertTrue(all(isinstance(r, KumoCloudConnectionError) for r in results))
         self.assertEqual(len(self.sent), 1)
         self.assertFalse(self.coordinator.cached_commands)
+
+    async def test_immediate_rejection_cannot_leave_a_finished_worker(self):
+        loop = asyncio.get_running_loop()
+        previous = loop.get_task_factory()
+        loop.set_task_factory(asyncio.eager_task_factory)
+        try:
+            self.release.set()
+            self.failure = KumoCloudConnectionError("refused")
+            with self.assertRaises(KumoCloudConnectionError):
+                await self.device.send_command({"spCool": 23})
+            queue = self.coordinator.command_queues["unit-a"]
+            self.assertIsNone(queue.worker)
+            self.failure = None
+            with patch("custom_components.kumo_cloud.coordinator.asyncio.sleep", new=AsyncMock()):
+                await asyncio.wait_for(self.device.send_command({"spCool": 24}), 1)
+            self.assertEqual(len(self.sent), 2)
+        finally:
+            loop.set_task_factory(previous)

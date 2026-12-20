@@ -37,7 +37,10 @@ class CommandQueue:
         explicit = {k: v for k, v in commands.items() if k not in preserve}
         self.waiting.append(Request(explicit, preserve, result))
         if self.worker is None:
-            self.worker = asyncio.create_task(self._run(dispatch))
+            worker = asyncio.create_task(self._run(dispatch))
+            # An eager task can already have finished and cleared self.worker.
+            if not worker.done():
+                self.worker = worker
         # Cancellation withdraws this request only while still queued. Once
         # dispatched, a lost acknowledgement must never cause a second send.
         await result
