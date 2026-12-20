@@ -17,8 +17,9 @@ from custom_components.kumo_cloud.api import (
 
 
 class Response:
-    def __init__(self, status=200, body=None):
+    def __init__(self, status=200, body=None, retry=None):
         self.status = status
+        self.headers = {"Retry-After": retry} if retry else {}
         self.body = {} if body is None else body
         self.content_type = "application/json"
 
@@ -36,6 +37,7 @@ class Response:
                 SimpleNamespace(real_url="https://example.invalid"),
                 (),
                 status=self.status,
+                headers=self.headers,
             )
 
     async def json(self):
@@ -179,6 +181,35 @@ class APIAuthTests(HATestCase):
             self.session.post.call_args.kwargs["headers"]["Authorization"],
             "Bearer new-access",
         )
+
+    async def test_account_throttle_blocks_new_reads_and_refresh(self):
+        self.session.get.return_value = Response(429, retry="90")
+        errors = await asyncio.gather(
+            self.api.get_device_details("a"), self.api.get_device_details("b"),
+            return_exceptions=True,
+        )
+        self.assertTrue(all(isinstance(e, KumoCloudConnectionError) for e in errors))
+        with self.assertRaises(KumoCloudConnectionError):
+            await self.api.get_sites()
+        with self.assertRaises(KumoCloudConnectionError):
+            await self.api.refresh_access_token()
+        self.assertEqual(self.session.get.call_count, 2)
+        self.session.post.assert_not_called()
+        self.assertFalse(self.api._auth_failed)
+
+    async def test_refresh_throttle_retries_under_lock(self):
+        self.session.post.side_effect = [Response(429, retry="0"), self.rotation()]
+        await asyncio.gather(
+            self.api.refresh_access_token(), self.api.refresh_access_token()
+        )
+        self.assertEqual(self.session.post.call_count, 2)
+        self.persist.assert_called_once()
+
+    async def test_short_throttle_is_bounded(self):
+        self.session.get.return_value = Response(429, retry="0")
+        with self.assertRaises(KumoCloudConnectionError):
+            await self.api.get_sites()
+        self.assertEqual(self.session.get.call_count, 3)
 
     async def test_command_timeout_is_not_replayed(self):
         self.session.post.side_effect = TimeoutError
