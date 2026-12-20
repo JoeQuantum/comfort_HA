@@ -499,6 +499,11 @@ class KumoCloudDevice:
         return self.coordinator.devices.get(self.device_serial, {})
 
     @property
+    def room_temperature(self) -> float | None:
+        """Use device telemetry for both entities, including explicit null and zero."""
+        return self.device_data.get("roomTemp", self.zone_data.get("adapter", {}).get("roomTemp"))
+
+    @property
     def control_data(self) -> dict[str, Any]:
         """Combine latest readings and pending controls without changing telemetry."""
         pending = self.coordinator.pending_commands(self.device_serial)

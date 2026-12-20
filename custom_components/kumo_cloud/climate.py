@@ -238,7 +238,7 @@ class KumoCloudClimate(KumoCloudEntity, ClimateEntity):
     @property
     def native_current_temperature(self) -> float | None:
         """Return room temperature in the configured native unit."""
-        return self._from_celsius(self.device.control_data.get("roomTemp"))
+        return self._from_celsius(self.device.room_temperature)
 
     @property
     def current_humidity(self) -> float | None:

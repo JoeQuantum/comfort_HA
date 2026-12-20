@@ -632,3 +632,28 @@ class PushTests(IntegrationTestCase):
             await self.coordinator.async_refresh()
             self.assertTrue(self.coordinator.device_update_success["unit-a"])
             self.assertFalse(self.entity.available)
+
+    async def test_room_sensor_tracks_climate_across_poll_readback_and_push(self):
+        from homeassistant.util.unit_system import METRIC_SYSTEM
+        from custom_components.kumo_cloud.sensor import KumoCloudTemperatureSensor
+
+        self.hass.config.units = METRIC_SYSTEM
+        sensor = KumoCloudTemperatureSensor(self.device)
+        await self.start()
+
+        def check(value):
+            self.assertEqual(self.entity.native_current_temperature, value)
+            self.assertEqual(sensor.native_value, value)
+
+        self.api.get_zones.side_effect = lambda _: [
+            {"id": "zone-a", "name": "Bedroom", "adapter": detail(roomTemp=21)}
+        ]
+        await self.coordinator.async_refresh()
+        check(22)
+        self.api.get_device_details.side_effect = lambda _: detail(roomTemp=23)
+        await self.coordinator.async_refresh_device("unit-a")
+        check(23)
+        await self.update(roomTemp=0)
+        check(0)
+        await self.update(roomTemp=24)
+        check(24)
