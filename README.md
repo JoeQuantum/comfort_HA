@@ -130,7 +130,9 @@ The one-minute poll keeps running unchanged and stays the source of truth:
 - A pushed reading older than the polled one (by `updatedAt`), or older than the
   last applied push (by the event's send time), is ignored. A push supersedes a
   poll or command readback that started before it. A `null` pushed value never
-  replaces a polled one.
+  replaces a polled one. If an older poll or command readback omits humidity,
+  Home Assistant keeps the newer reading, including 0%. A newer snapshot can
+  still clear the reading.
 - When the socket drops or cannot connect, the integration reconnects with
   backoff from 2 s up to 60 s, and the poll alone keeps entities current in
   the meantime. A token the socket rejects gets one shared refresh; an account
