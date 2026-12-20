@@ -6,12 +6,12 @@ Start with [README.md](README.md) for behavior, [CHANGELOG.md](CHANGELOG.md) for
 
 ## Work locally or in Codex Cloud
 
-Follow the [test matrix](.github/workflows/tests.yml) with Python 3.14. Use separate environments for the two Home Assistant versions. From the repository root, the following POSIX shell commands reproduce the matrix without modifying a global installation.
+Follow the [test matrix](.github/workflows/tests.yml) with Python 3.14. Use a separate environment for each Home Assistant version in the matrix. From the repository root, the following POSIX shell commands reproduce the matrix without modifying a global installation.
 
 ```sh
 set -eu
 venvs="$(mktemp -d)"
-for ha in 2026.10.0 2026.11.0
+for ha in 2026.10.0 2026.11.0 2026.12.0 2026.12.2
 do
   python3.14 -m venv "$venvs/$ha"
   py="$venvs/$ha/bin/python"
@@ -20,7 +20,7 @@ do
 done
 ```
 
-Reuse the prepared interpreters in a configured cloud environment. Run the suite once per version and report versions, counts, failures and skips separately. No live account, private network, HVAC commands or running HA server are needed. The [HACS check](.github/workflows/validate.yml) runs separately on GitHub.
+Reuse prepared environments when the Home Assistant version and dependencies match. Create isolated environments for any missing versions. Run the suite once per version and report versions, counts, failures and skips separately. No live account, private network, HVAC commands or running HA server are needed. The [HACS check](.github/workflows/validate.yml) runs separately on GitHub.
 
 ## Code and regression map
 
