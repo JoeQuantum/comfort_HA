@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, Mock, patch
 import test_auth as http
 from helpers import HATestCase
 from homeassistant.config_entries import ConfigEntries
-from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 
 from custom_components.kumo_cloud import async_setup_entry
 
@@ -62,7 +62,7 @@ class SetupTests(HATestCase):
             await async_setup_entry(self.hass, self.entry)
             return update
 
-    async def test_setup_refresh_persists_both_tokens_and_preserves_site_and_password(
+    async def test_setup_refresh_persists_both_tokens_and_preserves_site(
         self,
     ):
         self.session.get.side_effect = [http.Response(401), http.Response()]
@@ -70,12 +70,11 @@ class SetupTests(HATestCase):
             body={"access": "new-access", "refresh": "new-refresh"}
         )
         update = await self.setup_entry()
-        update.assert_called_once()
+        self.assertTrue(update.called)
         self.assertEqual(
             self.entry.data,
             {
                 "username": "test@example.invalid",
-                "password": "password-secret",
                 "site_id": "site-a",
                 "access_token": "new-access",
                 "refresh_token": "new-refresh",
@@ -84,17 +83,36 @@ class SetupTests(HATestCase):
         self.assertIs(self.entry.runtime_data, self.coordinator)
         self.coordinator.async_config_entry_first_refresh.assert_awaited_once()
 
-    async def test_fallback_login_after_revoked_refresh_persists_replacement(self):
-        self.session.get.return_value = http.Response(401)
-        self.session.post.side_effect = [
-            http.Response(403),
-            http.Response(
-                body={"token": {"access": "login-access", "refresh": "login-refresh"}}
-            ),
-        ]
+    async def test_interrupted_migration_then_restart(self):
+        self.session.get.side_effect = OSError
+        with self.assertRaises(ConfigEntryNotReady):
+            await self.setup_entry()
+        self.assertIn("password", self.entry.data)
+        self.session.get.side_effect = [http.Response(), http.Response()]
         await self.setup_entry()
-        self.assertEqual(self.entry.data["refresh_token"], "login-refresh")
-        self.assertEqual(self.session.post.call_count, 2)
+        self.assertNotIn("password", self.entry.data)
+        self.assertEqual(self.entry.data["site_id"], "site-a")
+        update = await self.setup_entry()
+        update.assert_not_called()
+        self.session.post.assert_not_called()
+
+    async def test_missing_token_requires_interactive_login(self):
+        del self.entry.data["refresh_token"]
+        with self.assertRaises(ConfigEntryAuthFailed):
+            await self.setup_entry()
+        self.session.post.assert_not_called()
+        self.assertIn("password", self.entry.data)
+
+    async def test_old_runtime_cannot_replace_reauthenticated_pair(self):
+        self.session.get.return_value = http.Response()
+        await self.setup_entry()
+        self.entry.data["refresh_token"] = "reauthenticated"
+        self.session.post.return_value = http.Response(
+            body={"access": "late", "refresh": "obsolete"}
+        )
+        with patch.object(self.hass.config_entries, "async_update_entry") as update:
+            await self.coordinator.api.refresh_access_token()
+        update.assert_not_called()
 
     async def test_exhausted_setup_auth_raises_config_entry_auth_failed(self):
         self.session.get.return_value = http.Response(401)
@@ -102,6 +120,8 @@ class SetupTests(HATestCase):
         with self.assertRaises(ConfigEntryAuthFailed):
             await self.setup_entry()
         self.assertEqual(self.entry.data["refresh_token"], "old-refresh")
+        self.session.post.assert_called_once()
+        self.assertIn("password", self.entry.data)
         self.coordinator.async_config_entry_first_refresh.assert_not_awaited()
 
     async def test_runtime_rotations_use_entry_persistence_callback(self):

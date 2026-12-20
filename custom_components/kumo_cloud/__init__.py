@@ -22,8 +22,13 @@ PLATFORMS: list[Platform] = [Platform.CLIMATE, Platform.SENSOR]
 async def async_setup_entry(hass: HomeAssistant, entry: KumoCloudConfigEntry) -> bool:
     """Set up Kumo Cloud from a config entry."""
 
+    expected_refresh = entry.data.get(CONF_REFRESH_TOKEN)
+
     def persist_tokens() -> None:
-        """Save rotations from login, proactive refresh, and rejected requests."""
+        """Persist a rotation unless a newer login already replaced this session."""
+        nonlocal expected_refresh
+        if entry.data.get(CONF_REFRESH_TOKEN) != expected_refresh:
+            return
         hass.config_entries.async_update_entry(
             entry,
             data={
@@ -32,22 +37,27 @@ async def async_setup_entry(hass: HomeAssistant, entry: KumoCloudConfigEntry) ->
                 CONF_REFRESH_TOKEN: api.refresh_token,
             },
         )
+        expected_refresh = api.refresh_token
 
     api = KumoCloudAPI(hass, on_token_update=persist_tokens)
-
-    if CONF_ACCESS_TOKEN in entry.data:
-        api.username = entry.data[CONF_USERNAME]
-        api.access_token = entry.data[CONF_ACCESS_TOKEN]
-        api.refresh_token = entry.data[CONF_REFRESH_TOKEN]
+    api.username = entry.data[CONF_USERNAME]
+    api.access_token = entry.data.get(CONF_ACCESS_TOKEN)
+    api.refresh_token = expected_refresh
 
     try:
-        if not api.access_token:
-            await api.login(entry.data[CONF_USERNAME], entry.data[CONF_PASSWORD])
-        else:
-            try:
-                await api.get_account_info()
-            except KumoCloudAuthError:
-                await api.login(entry.data[CONF_USERNAME], entry.data[CONF_PASSWORD])
+        if not api.access_token or not api.refresh_token:
+            raise KumoCloudAuthError("Sign in to replace missing credentials")
+        await api.get_account_info()
+        # A rotated pair is persisted immediately, even if setup is interrupted.
+        # Only remove a legacy password once the saved pair has worked.
+        if (
+            CONF_PASSWORD in entry.data
+            and entry.data.get(CONF_ACCESS_TOKEN) == api.access_token
+            and entry.data.get(CONF_REFRESH_TOKEN) == api.refresh_token
+        ):
+            data = dict(entry.data)
+            del data[CONF_PASSWORD]
+            hass.config_entries.async_update_entry(entry, data=data)
 
     except KumoCloudAuthError as err:
         raise ConfigEntryAuthFailed(f"Authentication failed: {err}") from err

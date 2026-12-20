@@ -64,9 +64,12 @@ automatically.
 3. Enter your Kumo Cloud / Comfort app credentials
 4. Select a site if your account has more than one
 
-All zones in the selected site are discovered automatically. A re-auth prompt
-appears if your password changes; you don't need to delete and re-add the
-integration.
+All zones in the selected site are discovered automatically. The password is
+used only during sign-in. Home Assistant stores the account name, site and
+token pair. Protect your configuration and backups accordingly. Existing
+passwords are removed from the active entry once its saved tokens work.
+Older backups may still contain them. If tokens are missing or revoked, use
+the Home Assistant reauthentication prompt to keep the same entities.
 
 If a Mitsubishi WiFi adapter is already on your network when HA boots, the
 integration will also appear in **Settings → Devices & Services → Discovered**

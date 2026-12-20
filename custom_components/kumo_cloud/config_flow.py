@@ -37,15 +37,13 @@ async def validate_auth(
     """
     api = KumoCloudAPI(hass)
 
-    login_result = await api.login(
+    await api.login(
         user_input[CONF_USERNAME], user_input[CONF_PASSWORD]
     )
-    account_info = await api.get_account_info()
+    await api.get_account_info()
     sites = await api.get_sites()
 
     return {
-        "login_result": login_result,
-        "account_info": account_info,
         "sites": sites,
         "api": api,
     }
@@ -71,8 +69,8 @@ class KumoCloudConfigFlow(ConfigFlow, domain=DOMAIN):
             try:
                 info = await validate_auth(self.hass, user_input)
 
-                self.data.update(user_input)
-                self.data.update(info)
+                self.data[CONF_USERNAME] = user_input[CONF_USERNAME]
+                self.data["sites"] = info["sites"]
                 self.api = info["api"]
 
                 # If only one site, auto-select it
@@ -136,7 +134,6 @@ class KumoCloudConfigFlow(ConfigFlow, domain=DOMAIN):
             title=f"Kumo Cloud - {selected_site['name']}",
             data={
                 CONF_USERNAME: self.data[CONF_USERNAME],
-                CONF_PASSWORD: self.data[CONF_PASSWORD],
                 CONF_SITE_ID: self.data[CONF_SITE_ID],
                 CONF_ACCESS_TOKEN: self.api.access_token,
                 CONF_REFRESH_TOKEN: self.api.refresh_token,
@@ -186,8 +183,8 @@ class KumoCloudConfigFlow(ConfigFlow, domain=DOMAIN):
                 # Update the entry with new tokens
                 return self.async_update_reload_and_abort(
                     entry,
-                    data_updates={
-                        CONF_PASSWORD: user_input[CONF_PASSWORD],
+                    data={
+                        **{k: v for k, v in entry.data.items() if k != CONF_PASSWORD},
                         CONF_ACCESS_TOKEN: info["api"].access_token,
                         CONF_REFRESH_TOKEN: info["api"].refresh_token,
                     },
