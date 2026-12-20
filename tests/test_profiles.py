@@ -59,3 +59,8 @@ class ProfileTests(IntegrationTestCase):
         self.assertEqual(model(), "MODEL-X")
         self.device.device_data["model"] = None
         self.assertIsNone(model())
+
+    async def test_auto_only_fan_profile(self):
+        self.device.profile_data[0].update(numberOfFanSpeeds=0, hasFanSpeedAuto=True)
+        self.assertEqual(self.entity.fan_modes, ["auto"])
+        self.assertTrue(self.entity.supported_features & ClimateEntityFeature.FAN_MODE)

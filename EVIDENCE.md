@@ -48,3 +48,12 @@ That verifies internal consistency only. Require a paired app label and
 returned API value for each model before narrowing speed lists by count.
 Keep schedules and new device associations out until read and write
 semantics, identities and recovery behavior are documented.
+
+The [0.6.3 library](https://pypi.org/project/mitsubishi-comfort/0.6.3/)
+reads Kumo Station temperature at `eqc.oat` and Wi-Fi signal under
+`adapter.status.localNetwork.stationMode.RSSI` on the LAN. Its cloud
+indoor-unit path handles automatic fan speed independently of the count of
+manual speeds. Its three-speed mapping omits the two extreme speeds. Its
+four-speed mapping omits the quietest. Use those as comparison cases for
+future device checks. The controls here retain automatic fan speed when
+explicitly supported on a unit with zero manual speeds.

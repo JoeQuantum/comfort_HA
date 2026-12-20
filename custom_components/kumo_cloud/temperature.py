@@ -49,7 +49,7 @@ def f_to_c(fahrenheit: float | None) -> float | None:
     """
     if fahrenheit is None:
         return None
-    f_int = int(round(fahrenheit))
+    f_int = round(fahrenheit)
     if f_int in F_TO_C:
         return F_TO_C[f_int]
     celsius = (fahrenheit - 32.0) * 5.0 / 9.0

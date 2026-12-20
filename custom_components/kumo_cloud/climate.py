@@ -199,7 +199,7 @@ class KumoCloudClimate(KumoCloudEntity, ClimateEntity):
             profile_data = profile[0] if isinstance(profile, list) else profile
 
             # Check for fan speed support
-            if profile_data.get("numberOfFanSpeeds", 0) > 0:
+            if profile_data.get("numberOfFanSpeeds", 0) > 0 or profile_data.get("hasFanSpeedAuto"):
                 features |= ClimateEntityFeature.FAN_MODE
 
             # Check for vane/swing support
@@ -426,7 +426,7 @@ class KumoCloudClimate(KumoCloudEntity, ClimateEntity):
         profile = self.device.profile_data
         data = (profile[0] if isinstance(profile, list) and profile else profile) or {}
         if data.get("numberOfFanSpeeds") == 0:
-            return []
+            return ["auto"] if data.get("hasFanSpeedAuto") else []
         if data.get("hasFanSpeedAuto") is False:
             return [mode for mode in UI_FAN_ORDER if mode != "auto"]
         return UI_FAN_ORDER.copy()

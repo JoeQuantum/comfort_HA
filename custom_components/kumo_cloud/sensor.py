@@ -197,8 +197,8 @@ class KumoCloudFilterReminderSensor(KumoCloudEntity, SensorEntity):
         last_sent = notifications.get("filterDirtyReminderLastSent")
         if last_sent:
             try:
-                return datetime.fromisoformat(last_sent.replace("Z", "+00:00"))
-            except (ValueError, AttributeError):
+                return datetime.fromisoformat(last_sent)
+            except (ValueError, TypeError):
                 return None
         return None
 
