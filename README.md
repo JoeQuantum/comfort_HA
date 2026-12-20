@@ -16,7 +16,7 @@ wireless-sensor entities.
   temperature, humidity — auto-detected via the zone's `hasSensor` flag
 - Diagnostic sensors: WiFi adapter firmware version, WiFi signal strength,
   filter maintenance reminders
-- Comfort-app-accurate fan speed and vane position labels (no raw API strings
+- Fan speed and vane position labels (no raw API strings
   surfacing in the UI)
 - Mitsubishi-accurate Fahrenheit/Celsius conversion (no setpoint drift)
 - `HVACAction.IDLE` reported when a zone is at setpoint, so tiles, energy
@@ -119,7 +119,7 @@ When a PAC-USWHS003-TH-1 wireless sensor is attached:
 | `sensor.<zone>_wireless_sensor_temperature` | Wireless sensor temperature |
 | `sensor.<zone>_wireless_sensor_humidity` | Wireless sensor humidity |
 
-All entities for a given indoor unit are grouped under a single HA device. The device page shows the model (e.g. `MSZ-FH09NA`), the unit's firmware (`serialProfile`), and the serial number reported by the Comfort cloud.
+All entities for a given indoor unit are grouped under a single HA device. The device page shows the vendor model description (falling back to the material code), the unit's firmware (`serialProfile`), and the serial number reported by the Comfort cloud.
 
 ## Behavior notes
 
@@ -309,6 +309,11 @@ Different domain names (`kumo_cloud` vs `kumo`) mean both can be installed
 simultaneously without conflict.
 
 ## Fan Speed Reference
+
+These are the default label mappings. The integration honors explicit
+profile exclusions for automatic fan speed, fixed vane positions and
+swing. A speed count alone cannot identify the names of the supported
+speeds. Compare the choices with your model’s Comfort app and remote.
 
 | HA Label | Comfort App | API Value |
 |----------|-------------|-----------|
