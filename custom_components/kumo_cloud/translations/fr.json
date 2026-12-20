@@ -17,6 +17,13 @@
           "sensors_only": "Capteurs uniquement"
         }
       }
+    },
+    "error": {
+      "site_missing": "Ce compte ne donne plus accès au site configuré."
+    },
+    "abort": {
+      "already_configured": "Ce site est déjà configuré.",
+      "no_sites": "Ce compte ne contient aucun site."
     }
   },
   "options": {

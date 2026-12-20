@@ -10,7 +10,7 @@ import voluptuous as vol
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant, callback
-
+from homeassistant.data_entry_flow import AbortFlow
 
 from .api import KumoCloudAPI, KumoCloudAuthError, KumoCloudConnectionError
 from .const import CONF_ACCESS_TOKEN, CONF_REFRESH_TOKEN, CONF_SENSORS_ONLY, CONF_SITE_ID, DOMAIN
@@ -79,7 +79,14 @@ class KumoCloudConfigFlow(ConfigFlow, domain=DOMAIN):
                 info = await validate_auth(self.hass, user_input)
 
                 self.data[CONF_USERNAME] = user_input[CONF_USERNAME]
-                self.data["sites"] = info["sites"]
+                if not info["sites"]:
+                    return self.async_abort(reason="no_sites")
+                configured = self._configured_sites()
+                self.data["sites"] = [
+                    site for site in info["sites"] if site["id"] not in configured
+                ]
+                if not self.data["sites"]:
+                    return self.async_abort(reason="already_configured")
                 self.data[CONF_SENSORS_ONLY] = user_input.get(CONF_SENSORS_ONLY, False)
                 self.api = info["api"]
 
@@ -92,6 +99,8 @@ class KumoCloudConfigFlow(ConfigFlow, domain=DOMAIN):
                 # Multiple sites, let user choose
                 return await self.async_step_site()
 
+            except AbortFlow:
+                raise
             except KumoCloudAuthError:
                 errors["base"] = "invalid_auth"
             except KumoCloudConnectionError:
@@ -129,6 +138,10 @@ class KumoCloudConfigFlow(ConfigFlow, domain=DOMAIN):
             description_placeholders={"num_sites": str(len(sites))},
         )
 
+    def _configured_sites(self) -> set[str]:
+        """Also recognize entries created with the old username unique ID."""
+        return {entry.data[CONF_SITE_ID] for entry in self._async_current_entries()}
+
     async def _create_entry(self) -> ConfigFlowResult:
         """Create the config entry."""
         # Find the selected site
@@ -136,8 +149,10 @@ class KumoCloudConfigFlow(ConfigFlow, domain=DOMAIN):
             site for site in self.data["sites"] if site["id"] == self.data[CONF_SITE_ID]
         )
 
-        # Use username as unique ID
-        await self.async_set_unique_id(self.data[CONF_USERNAME])
+        site_id = self.data[CONF_SITE_ID]
+        if site_id in self._configured_sites():
+            return self.async_abort(reason="already_configured")
+        await self.async_set_unique_id(f"site:{site_id}")
         self._abort_if_unique_id_configured()
 
         return self.async_create_entry(
@@ -154,17 +169,7 @@ class KumoCloudConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_dhcp(
         self, discovery_info: DhcpServiceInfo
     ) -> ConfigFlowResult:
-        """Handle discovery of a Mitsubishi WiFi adapter via DHCP.
-
-        Kumo Cloud is account-scoped (one config entry covers every zone the
-        user owns), so we just prompt the user to set up if they haven't
-        already, and quietly abort otherwise.
-        """
-        _LOGGER.debug(
-            "Discovered Mitsubishi adapter via DHCP: %s (%s)",
-            discovery_info.ip,
-            discovery_info.macaddress,
-        )
+        """DHCP cannot identify a site. Add further sites manually."""
         if self._async_current_entries():
             return self.async_abort(reason="already_configured")
         return await self.async_step_user()
@@ -191,6 +196,12 @@ class KumoCloudConfigFlow(ConfigFlow, domain=DOMAIN):
                     {CONF_USERNAME: username, CONF_PASSWORD: user_input[CONF_PASSWORD]},
                 )
 
+                if not any(site["id"] == entry.data[CONF_SITE_ID] for site in info["sites"]):
+                    return self.async_show_form(
+                        step_id="reauth_confirm",
+                        data_schema=vol.Schema({vol.Required(CONF_PASSWORD): str}),
+                        errors={"base": "site_missing"},
+                    )
                 # Update the entry with new tokens
                 return self.async_update_reload_and_abort(
                     entry,

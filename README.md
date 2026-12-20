@@ -64,6 +64,13 @@ automatically.
 3. Enter your Kumo Cloud / Comfort app credentials and optionally select **Sensors only**
 4. Select a site if your account has more than one
 
+Each site has its own entry. To add another site, repeat **Add Integration**
+with the same account and choose an unconfigured site. A renamed site keeps
+its original identity and your entry title. Existing entries keep their
+identifiers. Sites share an account cooldown while each entry manages its
+own login, monitoring options and reloads. Reauthentication checks access
+to the original site.
+
 All zones in the selected site are discovered automatically. The password is
 used only during sign-in. Home Assistant stores the account name, site and
 token pair. Protect your configuration and backups accordingly. Existing
@@ -176,7 +183,7 @@ of power.
 
 Each site shares four concurrent reads. Device details go first. A healthy
 unit can publish while another unit waits. The site has a 45-second read
-budget. A rate limit pauses requests on the same client, including token
+budget. A rate limit pauses requests on the same account, including token
 refresh. Short waits allow up to two retries with jitter. Longer waits
 defer work to a later poll and commands can fail during the cooldown.
 
