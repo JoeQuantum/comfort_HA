@@ -1,5 +1,22 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Live Socket.IO updates with independent one-minute polling and automatic
+  resubscription after a disconnect.
+
+### Fixed
+
+- Room temperature now uses the same accepted reading on both entities.
+  An older snapshot missing humidity preserves newer humidity without
+  restoring an obsolete connection flag.
+- Adapted Jack Mathews’ reconnect and auto-mode fixes from PR #8. Partial
+  adapter records retain the last real readings or show unknown, including
+  when device detail omits the temperature. Turning on an auto stage sends
+  the settable `auto` mode.
+
 ## [1.4.3] - 2026-12-01
 
 ### Fixed

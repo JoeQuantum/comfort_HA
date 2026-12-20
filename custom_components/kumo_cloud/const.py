@@ -25,6 +25,11 @@ OPERATION_MODE_AUTO = "auto"
 OPERATION_MODE_AUTO_COOL = "autoCool"
 OPERATION_MODE_AUTO_HEAT = "autoHeat"
 
+# While an adapter reconnects, the cloud can serve a placeholder record:
+# these fields are the string "unset" and roomTemp is 0. Neither is a reading.
+PLACEHOLDER_VALUE = "unset"
+PLACEHOLDER_FIELDS = ("operationMode", "fanSpeed", "airDirection")
+
 # Coordinator polling
 DEFAULT_SCAN_INTERVAL = 60
 

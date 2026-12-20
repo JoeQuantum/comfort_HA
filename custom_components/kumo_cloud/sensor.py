@@ -101,8 +101,7 @@ class KumoCloudTemperatureSensor(KumoCloudEntity, SensorEntity):
 
     @property
     def native_value(self) -> float | None:
-        adapter = self.device.zone_data.get("adapter", {})
-        return adapter.get("roomTemp")
+        return self.device.room_temperature
 
 
 class KumoCloudHumiditySensor(KumoCloudEntity, SensorEntity):

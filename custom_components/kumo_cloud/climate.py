@@ -238,7 +238,7 @@ class KumoCloudClimate(KumoCloudEntity, ClimateEntity):
     @property
     def native_current_temperature(self) -> float | None:
         """Return room temperature in the configured native unit."""
-        return self._from_celsius(self.device.control_data.get("roomTemp"))
+        return self._from_celsius(self.device.room_temperature)
 
     @property
     def current_humidity(self) -> float | None:
@@ -316,8 +316,8 @@ class KumoCloudClimate(KumoCloudEntity, ClimateEntity):
     # ---- HVAC mode ----------------------------------------------------------
 
     @property
-    def hvac_mode(self) -> HVACMode:
-        """Return current HVAC mode."""
+    def hvac_mode(self) -> HVACMode | None:
+        """Return current HVAC mode, or None for a mode this does not know."""
         adapter = self.device.zone_data.get("adapter", {})
         device_data = self.device.control_data
 
@@ -330,7 +330,8 @@ class KumoCloudClimate(KumoCloudEntity, ClimateEntity):
         if power == 0:
             return HVACMode.OFF
 
-        return KUMO_TO_HVAC_MODE.get(operation_mode, HVACMode.OFF)
+        # Not off: off is a real state that automations act on.
+        return KUMO_TO_HVAC_MODE.get(operation_mode)
 
     @property
     def hvac_modes(self) -> list[HVACMode]:
@@ -372,6 +373,9 @@ class KumoCloudClimate(KumoCloudEntity, ClimateEntity):
 
         if operation_mode == OPERATION_MODE_OFF or power == 0:
             return HVACAction.OFF
+
+        if operation_mode not in KUMO_TO_HVAC_MODE:
+            return None
 
         if operation_mode in _DIRECT_MODE_ACTIONS:
             return _DIRECT_MODE_ACTIONS[operation_mode]
@@ -601,7 +605,13 @@ class KumoCloudClimate(KumoCloudEntity, ClimateEntity):
             operation_mode = device_data.get(
                 "operationMode", adapter.get("operationMode", OPERATION_MODE_COOL)
             )
-            if operation_mode == OPERATION_MODE_OFF:
+            # Never send back off, or a mode this does not know. autoHeat and
+            # autoCool are what auto is doing, not modes to set: send auto.
+            if operation_mode in (OPERATION_MODE_AUTO_HEAT, OPERATION_MODE_AUTO_COOL):
+                operation_mode = OPERATION_MODE_AUTO
+            elif operation_mode not in KUMO_TO_HVAC_MODE or (
+                operation_mode == OPERATION_MODE_OFF
+            ):
                 operation_mode = OPERATION_MODE_COOL
 
         commands = {"operationMode": operation_mode}
