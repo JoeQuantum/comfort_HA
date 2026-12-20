@@ -713,3 +713,17 @@ class PushTests(IntegrationTestCase):
         self.api.get_device_details.side_effect = lambda _: detail(spCool=22, updatedAt=accepted)
         await self.coordinator.async_refresh()
         self.assertEqual(self.entity.native_target_temperature, 75)
+
+    async def test_unverified_standby_is_diagnostic_only(self):
+        from homeassistant.components.climate import HVACAction
+
+        await self.start()
+        await self.update(roomTemp=29, spCool=22, operationMode="cool", standby=True)
+        self.assertEqual(self.entity.hvac_action, HVACAction.COOLING)
+        observations = self.coordinator.observations["unit-a"]
+        self.assertTrue(observations["push_standby"])
+        await self.update(standby="false")
+        self.assertTrue(observations["push_standby"])
+        await self.update(roomTemp=18, standby=False)
+        self.assertFalse(observations["push_standby"])
+        self.assertEqual(self.entity.hvac_action, HVACAction.IDLE)
