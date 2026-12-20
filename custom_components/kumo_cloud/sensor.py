@@ -57,7 +57,7 @@ async def async_setup_entry(
 
     entities = []
     for zone in coordinator.zones:
-        if "adapter" in zone and zone["adapter"]:
+        if (zone.get("adapter") or {}).get("deviceSerial"):
             device_serial = zone["adapter"]["deviceSerial"]
             zone_id = zone["id"]
             has_sensor = zone["adapter"].get("hasSensor", False)

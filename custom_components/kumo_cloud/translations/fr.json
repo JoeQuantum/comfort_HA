@@ -28,5 +28,11 @@
         "description": "Réaffectez les automatisations du thermostat cloud avant de passer aux capteurs uniquement."
       }
     }
+  },
+  "issues": {
+    "incomplete_adapter": {
+      "title": "Adaptateur incomplet pour {entry}",
+      "description": "Le numéro de série est absent après plusieurs actualisations. Vérifiez l’association des adaptateurs dans l’application Comfort, puis rechargez cette intégration."
+    }
   }
 }
