@@ -57,3 +57,37 @@ manual speeds. Its three-speed mapping omits the two extreme speeds. Its
 four-speed mapping omits the quietest. Use those as comparison cases for
 future device checks. The controls here retain automatic fan speed when
 explicitly supported on a unit with zero manual speeds.
+
+## Timing and recovery experiments
+
+- With four synthetic endpoints taking 20 ms each after zone lookup, the
+  four-slot poll took approximately 21 ms, 41 ms and 164 ms for one, two
+  and eight units. This measures the coordinator with mocked network I/O.
+  A separate test holds one unit open until the other publishes. Sharing
+  the site poll avoids a new timer and zone-list request per device.
+- Two simultaneous 429 responses previously scheduled independent 60-second
+  retries. With a 90-second Retry-After, both calls now end without another
+  attempt and the same account defers new reads and refresh. Short waits
+  allow two retries. A second account stays independent. Keep profiles
+  behind detail reads. Reducing their frequency would delay detection of
+  changed limits and capability recovery.
+- A matching push clears an accepted pending value. The next remote
+  override is visible in that event's callback, before a lagging poll
+  finishes. This measures processing order, not network latency. A longer
+  window would prolong a disagreement when confirmation is lost.
+- Each setup smoke run loads and unloads two simulated sites across six
+  cycles with one push start and stop per cycle. Token invalidation between
+  two real vendor sessions remains a live check.
+
+## Recording physical checks
+
+Use one row per observation. Omit unavailable fields. Do not send commands
+to produce evidence without the equipment owner's agreement.
+
+| Elapsed time | Anonymous unit | Source | Connected / isIoT | Device timestamp age | Mode / standby | Room / offset / units | Independent observation |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| | | | | | | | |
+
+For reconnect or acknowledgement comparisons, record when the app changed,
+when a push arrived and when polling confirmed it. Record lost
+acknowledgements without retrying the command to obtain a measurement.
