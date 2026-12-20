@@ -19,10 +19,12 @@ from homeassistant.components.climate.const import (
 )
 from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .api import CommandRejected
 from .const import (
+    DOMAIN,
     OPERATION_MODE_AUTO,
     OPERATION_MODE_AUTO_COOL,
     OPERATION_MODE_AUTO_HEAT,
@@ -471,12 +473,14 @@ class KumoCloudClimate(KumoCloudEntity, ClimateEntity):
 
     async def _send_command_and_refresh(self, commands: dict[str, Any]) -> None:
         """Send command, cache it to prevent bounce, and refresh."""
-        _LOGGER.debug(
-            "HA sending command to %s: %s", self.device.device_serial, commands
-        )
-
-        # Send the command and refresh the device
-        await self.device.send_command(commands)
+        try:
+            await self.device.send_command(commands)
+        except CommandRejected as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key=err.key,
+                translation_placeholders={"device": self.device.name},
+            ) from None
 
         # Write state again after refresh
         self.async_write_ha_state()

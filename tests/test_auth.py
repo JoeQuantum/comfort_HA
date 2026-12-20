@@ -278,3 +278,41 @@ class CoordinatorAuthTests(IntegrationTestCase):
         )
         self.assertFalse(self.entity.available)
         self.assertIsInstance(self.coordinator.last_exception, ConfigEntryAuthFailed)
+
+
+class CommandRejectionTests(IntegrationTestCase):
+    async def test_cloud_validation_translated_without_raw_error(self):
+        import json
+        from pathlib import Path
+
+        from homeassistant.exceptions import HomeAssistantError
+
+        translations = Path(__file__).parents[1] / "custom_components/kumo_cloud/translations"
+        french = json.loads((translations / "fr.json").read_text())["exceptions"]
+        session = Mock()
+        with patch("custom_components.kumo_cloud.api.async_get_clientsession", return_value=session):
+            api = KumoCloudAPI(self.hass)
+        api.access_token = "test-token"
+        self.coordinator.api = api
+        for status, code, key in (
+            (400, "invalidSpHeatIncrement", "heat_increment"),
+            (200, "invalidSpCoolIncrement", "cool_increment"),
+            (400, "private-value", "command_rejected"),
+        ):
+            with self.subTest(status=status, code=code):
+                session.post.return_value = Response(status, {
+                    "error": {"commands": code, "account": "private-value"}
+                })
+                with self.assertRaises(HomeAssistantError) as failure:
+                    await self.entity.async_set_temperature(temperature=71)
+                err = failure.exception
+                self.assertEqual(err.translation_domain, "kumo_cloud")
+                self.assertEqual(err.translation_key, key)
+                self.assertEqual(err.translation_placeholders, {"device": "Bedroom"})
+                message = french[key]["message"].format(**err.translation_placeholders)
+                self.assertIn("Bedroom", message)
+                if key != "command_rejected":
+                    self.assertIn("0,5", message)
+                self.assertNotIn("private-value", str(err))
+                self.assertNotIn("unit-a", str(err))
+                self.assertFalse(self.coordinator.cached_commands)

@@ -1,0 +1,13 @@
+{
+  "exceptions": {
+    "heat_increment": {
+      "message": "Mitsubishi a refusé la consigne de chauffage de {device}. Utilisez des pas de 0,5 °C."
+    },
+    "cool_increment": {
+      "message": "Mitsubishi a refusé la consigne de climatisation de {device}. Utilisez des pas de 0,5 °C."
+    },
+    "command_rejected": {
+      "message": "Mitsubishi a refusé la commande de {device}. Vérifiez le mode et les réglages dans l’application Comfort."
+    }
+  }
+}
