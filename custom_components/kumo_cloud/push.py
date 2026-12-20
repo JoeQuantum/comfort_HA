@@ -276,7 +276,7 @@ class KumoCloudPush:
             key = (serial, event)
             last = self._last_event_time.get(key)
             if last is not None and sent < last:
-                _LOGGER.debug("Ignoring out-of-order %s for %s", event, serial)
+                _LOGGER.debug("Ignoring out-of-order %s", event)
                 return
             self._last_event_time[key] = sent
 
@@ -301,7 +301,7 @@ class KumoCloudPush:
         self.events += 1
         self.last_event = monotonic()
         if self.coordinator.apply_push_update(serial, changes, sent):
-            _LOGGER.debug("Applied %s %s for %s", event, sorted(changes), serial)
+            _LOGGER.debug("Applied %s %s", event, sorted(changes))
 
     def _wanted(self) -> set[str]:
         # Every adapter in the last zone list, including one whose detail

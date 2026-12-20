@@ -241,7 +241,7 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
                     return await fetch(key)
             except KumoCloudAuthError:
                 raise
-            except Exception as err:
+            except (KumoCloudConnectionError, TimeoutError, aiohttp.ClientError, OSError, ValueError) as err:
                 _LOGGER.debug("Cloud read failed (%s)", type(err).__name__)
                 return None
 
@@ -359,7 +359,7 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
 
             self._publish_device(device_serial, device_detail)
 
-            _LOGGER.debug("Refreshed device %s data", device_serial)
+            _LOGGER.debug("Device readback succeeded")
 
         except KumoCloudAuthError as err:
             # Authentication is account-wide, even when this read was superseded.
@@ -376,7 +376,7 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
                 return
             self.device_update_success[device_serial] = False
             self.async_update_listeners()
-            _LOGGER.warning("Failed to refresh device %s: %s", device_serial, err)
+            _LOGGER.warning("Device readback failed (%s)", type(err).__name__)
 
     def _publish_device(
         self, device_serial: str, device_detail: dict[str, Any]
@@ -453,9 +453,7 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
         placeholders = _placeholders(changes)
         if placeholders:
             _LOGGER.debug(
-                "Ignoring pushed placeholder %s for %s",
-                sorted(placeholders),
-                device_serial,
+                "Ignoring pushed placeholder %s", sorted(placeholders),
             )
             changes = {f: v for f, v in changes.items() if f not in placeholders}
             if not changes:
@@ -467,7 +465,7 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
         held = self._field_stamps.setdefault(device_serial, {})
         stale = [f for f in changes if f in held and not stamp.supersedes(held[f])]
         if stale:
-            _LOGGER.debug("Ignoring stale %s for %s", stale, device_serial)
+            _LOGGER.debug("Ignoring stale fields %s", stale)
             changes = {f: v for f, v in changes.items() if f not in stale}
             if not changes:
                 return False
@@ -691,11 +689,13 @@ class KumoCloudDevice:
                     f"Use a {setting} setpoint from {minimum} to {maximum} °C in 0.5 °C steps"
                 )
         mode = commands.get("operationMode", self.control_data.get("operationMode"))
-        if mode in ("auto", "autoHeat", "autoCool"):
-            if not {"spHeat", "spCool"}.issubset(commands) or commands["spHeat"] >= commands["spCool"]:
-                raise ServiceValidationError(
-                    "Auto mode requires a heat setpoint below the cool setpoint"
-                )
+        if mode in ("auto", "autoHeat", "autoCool") and (
+            not {"spHeat", "spCool"}.issubset(commands)
+            or commands["spHeat"] >= commands["spCool"]
+        ):
+            raise ServiceValidationError(
+                "Auto mode requires a heat setpoint below the cool setpoint"
+            )
 
     async def send_command(
         self, commands: dict[str, Any], *, preserve: set[str] | None = None

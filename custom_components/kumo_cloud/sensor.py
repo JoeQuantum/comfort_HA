@@ -31,13 +31,12 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.const import (
-    EntityCategory,
     PERCENTAGE,
     SIGNAL_STRENGTH_DECIBELS_MILLIWATT,
+    EntityCategory,
     UnitOfTemperature,
 )
 from homeassistant.core import HomeAssistant
-
 
 from .coordinator import KumoCloudConfigEntry, KumoCloudDevice
 from .entity import KumoCloudEntity

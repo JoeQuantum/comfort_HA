@@ -331,7 +331,7 @@ class CoordinatorAvailabilityTests(IsolatedAsyncioTestCase):
             with self.subTest(flags=flags):
                 start = NOW + timedelta(minutes=10 * i)
                 self.clock.return_value = start
-                self.api.get_device_details.side_effect = lambda key: detail(
+                self.api.get_device_details.side_effect = lambda key, start=start, flags=flags: detail(
                     key, updatedAt=start.isoformat(), **flags
                 )
                 await self.coordinator.async_refresh()
@@ -343,7 +343,7 @@ class CoordinatorAvailabilityTests(IsolatedAsyncioTestCase):
                     self.api.get_device_details.side_effect = failure
                     await self.coordinator.async_refresh()
                     self.assertFalse(self.entity_a.available)
-                self.api.get_device_details.side_effect = lambda key: detail(
+                self.api.get_device_details.side_effect = lambda key, flags=flags: detail(
                     key, updatedAt=self.clock.return_value.isoformat(), **flags
                 )
                 await self.coordinator.async_refresh()

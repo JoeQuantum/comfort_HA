@@ -166,7 +166,7 @@ class KumoCloudAPI:
         except (ValueError, KeyError, TypeError) as err:
             raise KumoCloudConnectionError("Invalid login response") from err
         except Exception as err:
-            raise KumoCloudConnectionError(f"Unexpected error: {err}") from err
+            raise KumoCloudConnectionError("Unexpected login error") from err
 
     @property
     def token_generation(self) -> int:
@@ -234,7 +234,7 @@ class KumoCloudAPI:
             ) from err
         except (aiohttp.ClientError, OSError) as err:
             raise KumoCloudConnectionError(
-                f"Connection error during refresh: {err}"
+                "Connection error during refresh"
             ) from err
         except (ValueError, KeyError, TypeError) as err:
             raise KumoCloudConnectionError("Invalid token refresh response") from err
@@ -321,10 +321,12 @@ class KumoCloudAPI:
                     if attempt < max_retries:
                         continue
                 raise KumoCloudConnectionError(f"HTTP error: {err.status}") from err
+            except ValueError:
+                raise KumoCloudConnectionError("Invalid response from cloud") from None
             except (aiohttp.ClientError, OSError) as err:
                 # Catches DNS failures (ClientConnectorDNSError), connection refused,
                 # and other low-level socket errors that aren't ClientResponseError.
-                raise KumoCloudConnectionError(f"Connection error: {err}") from err
+                raise KumoCloudConnectionError("Connection error") from err
 
     async def get_account_info(self) -> dict[str, Any]:
         """Get account information."""

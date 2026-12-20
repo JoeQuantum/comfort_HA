@@ -81,7 +81,7 @@ class CommandQueue:
                     for request in batch:
                         request.result.cancel()
                     raise
-                except Exception as err:
+                except Exception as err:  # noqa: BLE001 - forward errors to every caller
                     for request in batch:
                         if not request.result.done():
                             request.result.set_exception(err)

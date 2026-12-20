@@ -678,6 +678,7 @@ class PushTests(IntegrationTestCase):
 
     async def test_room_sensor_tracks_climate_across_poll_readback_and_push(self):
         from homeassistant.util.unit_system import METRIC_SYSTEM
+
         from custom_components.kumo_cloud.sensor import KumoCloudTemperatureSensor
 
         self.hass.config.units = METRIC_SYSTEM

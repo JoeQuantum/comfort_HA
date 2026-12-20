@@ -12,7 +12,11 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceEntry
 
 from .const import DOMAIN
-from .coordinator import KumoCloudConfigEntry, KumoCloudDataUpdateCoordinator, KumoCloudDevice
+from .coordinator import (
+    KumoCloudConfigEntry,
+    KumoCloudDataUpdateCoordinator,
+    KumoCloudDevice,
+)
 
 # Keys redacted from any nested dict before the diagnostics blob is exposed.
 TO_REDACT = {
