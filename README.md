@@ -1,13 +1,22 @@
 # Mitsubishi Comfort for Home Assistant
 
-Control Mitsubishi Electric indoor units through Kumo Cloud, even when they're on
-a different network from Home Assistant. Each zone gets a thermostat and separate
-sensors for dashboards and automations.
+Control Mitsubishi Electric indoor units through Kumo Cloud and use each
+zone's temperature and humidity in dashboards and automations.
 
-If you use
-[Home Assistant’s built-in Mitsubishi Comfort integration](https://www.home-assistant.io/integrations/mitsubishi_comfort/),
-choose [**Sensors only**](#use-cloud-sensors-with-local-climate-control) to add
-cloud readings while keeping local control.
+## How does this differ from Home Assistant Core?
+
+Both integrations control mode, temperature, fan speed and vane position
+on supported units.
+
+- **[Core](https://www.home-assistant.io/integrations/mitsubishi_comfort/)** talks
+  directly to each unit over your local network after setup. It checks the
+  units every minute and shows temperature and humidity on the thermostat.
+- **This integration** uses the Comfort cloud, so it also works at a
+  remote property. It adds live updates, separate temperature and humidity
+  sensors, and battery and signal readings for wireless sensors.
+- **Use both** by choosing [**Sensors only**](#use-cloud-sensors-with-local-climate-control)
+  here. Core handles the thermostat, and you keep the extra sensors without
+  duplicate controls.
 
 ## Install
 
@@ -54,18 +63,17 @@ to restore the cloud thermostats with their original unique IDs.
 After updating, restart Home Assistant. Keep your existing site entry to preserve
 entity IDs, even if you're asked to sign in again.
 
-**Fahrenheit automations** — Since [v1.5.1](CHANGELOG.md), the indoor sensor and
-thermostat both display 22 °C as 71 °F. The sensor previously showed 71.6 °F, so a
-trigger set to **above 71.5 °F** no longer fires at that reading.
+If you use Fahrenheit, review your automation thresholds. Room temperatures
+may display slightly differently after [v1.5.1](CHANGELOG.md).
 
 ## Entities
 
 | Entity | What it reports or controls |
 | --- | --- |
 | Climate | Mode, target temperature, fan speed and vane position, depending on the unit. |
-| Temperature and Humidity | Indoor readings. Some units omit humidity. |
+| Temperature and Humidity | Plot room temperatures side by side. On units with humidity data, you can also send an alert when humidity exceeds 60%. |
 | Firmware and WiFi Signal | Adapter firmware and Wi-Fi signal strength (dBm). |
-| Filter Reminder | When Comfort **last sent** a reminder, plus the interval and enabled status. |
+| Filter Reminder | Check whether reminders are enabled and how often they repeat. |
 | Wireless sensors | Temperature, humidity, battery and signal strength from an optional PAC-USWHS003-TH-1 sensor. |
 
 New units and wireless sensors appear on the next successful site poll. If an
@@ -144,11 +152,10 @@ private.
 
 - [jjustinwilson](https://github.com/jjustinwilson/comfort_HA) created the original integration and reverse engineered the v3 API.
 - [ekiczek](https://github.com/ekiczek/comfort_HA) contributed the Mitsubishi temperature tables.
-- [smack000](https://github.com/smack000/comfort_HA) contributed command caching, the coordinator refactor, sensors and Auto mode.
 - [tw3rp](https://github.com/tw3rp/comfort_HA) contributed dual targets, availability and rate limiting.
 - [greginno](https://github.com/jjustinwilson/comfort_HA/issues/26) investigated humidity reporting. [mataiwilson](https://github.com/jjustinwilson/comfort_HA/pull/29) fixed sign-in error handling.
 - [kris-anderson](https://github.com/JoeQuantum/comfort_HA/pull/6) contributed Socket.IO updates.
-- Jack Mathews contributed [reconnect and Auto fixes](https://github.com/JoeQuantum/comfort_HA/pull/8), [command scheduling and removal cleanup](https://github.com/JoeQuantum/comfort_HA/pull/9), and regression tests.
+- [Jack Mathews (@smack000)](https://github.com/smack000) contributed sensors, command caching, the coordinator refactor, Auto mode, [reconnect fixes](https://github.com/JoeQuantum/comfort_HA/pull/8), [command scheduling and removal cleanup](https://github.com/JoeQuantum/comfort_HA/pull/9), and regression tests.
 
 This project adapts work from [dlarrick/hass-kumo](https://github.com/dlarrick/hass-kumo)
 for diagnostics, mode memory, discovery and tooling,
