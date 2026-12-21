@@ -1,388 +1,281 @@
-# Mitsubishi Comfort Integration for Home Assistant
+# Mitsubishi Comfort for Home Assistant
 
-[![hacs_badge](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://github.com/custom-components/hacs)
+Control Mitsubishi Electric indoor units through **Mitsubishi Comfort (Kumo Cloud)**
+even when Home Assistant is on a different network. Each zone gets a
+thermostat and separate sensors for dashboards and automations. Already
+control your units locally? Choose
+[**Sensors only**](#use-cloud-sensors-with-local-climate-control) to keep
+your existing thermostats and add cloud readings.
 
-Home Assistant integration for Mitsubishi Electric climate systems that use the
-Kumo Cloud / Comfort cloud service (API v3). Provides full climate control,
-multi-zone support, and per-zone temperature, humidity, diagnostic, and
-wireless-sensor entities.
+[Install](#install) · [Set up a site](#set-up-a-site) · [Upgrade](#upgrade) · [Entities](#entities) · [Automation examples](#automation-examples) · [Troubleshooting](#troubleshooting)
 
-## Features
+**Before you start**, check that you can see your units in the Comfort app.
+You need Home Assistant 2025.1.0 or newer, your Comfort account email and
+password, and internet access. This community integration uses the Kumo
+Cloud v3 service for both readings and commands.
 
-- Full climate control: target temperature, HVAC mode, fan speed, vane position
-- Heat, Cool, Dry, Fan-only, and Auto (HEAT_COOL) modes with dual setpoints in Auto
-- Per-zone temperature and humidity sensor entities
-- Wireless sensor support (PAC-USWHS003-TH-1): battery, signal strength,
-  temperature, humidity — auto-detected via the zone's `hasSensor` flag
-- Diagnostic sensors: WiFi adapter firmware version, WiFi signal strength,
-  filter maintenance reminders
-- Fan speed and vane position labels (no raw API strings
-  surfacing in the UI)
-- Mitsubishi-accurate Fahrenheit/Celsius conversion (no setpoint drift)
-- `HVACAction.IDLE` reported when a zone is at setpoint, so tiles, energy
-  dashboards, and automations don't see a unit as always heating/cooling
-- Live updates over the Comfort cloud's push channel (Socket.IO), the same one
-  the Comfort app uses, with the one-minute poll kept as the fallback
-- Command caching to prevent state bouncing while the cloud API catches up
-  (the API can lag the actual device by up to a minute)
-- Automatic token refresh, rate-limit handling with exponential backoff,
-  graceful degradation through transient API failures
-- Remembers the last HVAC mode you set, so toggling a unit off and back on
-  through the HA UI restores your previous mode instead of defaulting to cool
-- DHCP discovery: when a Mitsubishi WiFi adapter joins the LAN, HA's
-  "Discovered" panel surfaces the integration as a setup prompt
-- HA Download Diagnostics support on the integration and device pages,
-  with credentials, tokens, serials, and MACs redacted
+## Choose how to control your units
 
-## Supported devices
+Two integrations share the name **Mitsubishi Comfort**. This repository
+provides the cloud integration (`kumo_cloud`). Home Assistant also offers a
+[built-in local integration](https://www.home-assistant.io/integrations/mitsubishi_comfort/)
+(`mitsubishi_comfort`) that communicates directly with reachable units
+after setup.
 
-Any Mitsubishi Electric indoor unit paired with a Kumo Cloud / Comfort cloud
-adapter and visible through the Mitsubishi Comfort app. Optional
-PAC-USWHS003-TH-1 wireless temperature/humidity sensors are detected
-automatically.
+| What you want | What to set up |
+| --- | --- |
+| Control a site through the cloud, including a remote property | Install this integration and leave **Sensors only** unchecked. |
+| Keep local thermostats and add cloud readings, such as a wireless sensor's battery level | Use the built-in integration for control and enable **Sensors only** here. |
+| Use local control without cloud monitoring | Set up the built-in integration on Home Assistant 2026.6 or newer. |
 
-## Installation
+The setting applies to a whole site. You can keep local controls at home
+and use cloud controls at a second property.
 
-### HACS (recommended)
+## Install
 
-1. Install [HACS](https://hacs.xyz) if you haven't already
-2. Go to **HACS → Integrations → ⋮ menu → Custom repositories**
-3. Add `JoeQuantum/comfort_HA` with category **Integration**
-4. Search for **Mitsubishi Comfort** and install
-5. Restart Home Assistant
+Choose one method below. For Marketplace or HACS, use this repository URL.
 
-### Manual
+```text
+https://github.com/JoeQuantum/comfort_HA
+```
 
-1. Copy `custom_components/kumo_cloud/` into your Home Assistant
-   `config/custom_components/` directory
-2. Restart Home Assistant
+### Marketplace · Home Assistant 2026.11 and newer
 
-## Configuration
+[Open this repository in Marketplace](https://my.home-assistant.io/redirect/marketplace_repository/?owner=JoeQuantum&repository=comfort_HA&category=integration)
+or add it manually.
 
-1. Go to **Settings → Devices & Services → Add Integration**
-2. Search for **Mitsubishi Comfort**
-3. Enter your Kumo Cloud / Comfort app credentials and optionally select **Sensors only**
-4. Select a site if your account has more than one
+1. As an administrator, open **Settings → Marketplace → Add from link**.
+2. Paste the repository URL into **GitHub link** and select **Add**.
+   Connect GitHub if prompted. If asked for a type, choose **Integration**.
+3. Open **Mitsubishi Comfort** by **JoeQuantum** and select **Install**.
+   Restart Home Assistant if prompted, then [set up a site](#set-up-a-site).
 
-Each site has its own entry. To add another site, repeat **Add Integration**
-with the same account and choose an unconfigured site. A renamed site keeps
-its original identity and your entry title. Existing entries keep their
-identifiers. Sites share an account cooldown while each entry manages its
-own login, monitoring options and reloads. Reauthentication checks access
-to the original site.
+Already installed through HACS? [Marketplace migrates existing installations](https://www.home-assistant.io/integrations/marketplace/#coming-from-hacs)
+when you upgrade Home Assistant.
 
-All zones in the selected site are discovered automatically. New units and
-wireless sensors appear on the next successful site poll without a reload.
+### HACS · Earlier Home Assistant versions
 
-The password is used only during sign-in. Home Assistant stores the account
-name, site and token pair. Protect your configuration and backups accordingly.
-Existing passwords are removed from the active entry once its saved tokens work.
-Older backups may still contain them. If tokens are missing or revoked, use
-the Home Assistant reauthentication prompt to keep the same entities.
+1. In [HACS](https://www.hacs.xyz/), open **⋮ → Custom repositories**.
+2. Paste the repository URL, select **Integration**, then select **Add**.
+3. Find **Mitsubishi Comfort**, download it and restart Home Assistant.
 
-If a Mitsubishi WiFi adapter is already on your network when HA boots, the
-integration will also appear in **Settings → Devices & Services → Discovered**
-as a one-click setup prompt.
+### Manual installation
+
+Download [kumo_cloud.zip from the latest release](https://github.com/JoeQuantum/comfort_HA/releases/latest/download/kumo_cloud.zip).
+Extract it into the `custom_components` folder beside `configuration.yaml`.
+Create that folder if needed. Check the resulting layout, then restart Home Assistant.
+
+```text
+config/
+├── configuration.yaml
+└── custom_components/
+    └── kumo_cloud/
+        ├── __init__.py
+        ├── manifest.json
+        └── …
+```
+
+## Set up a site
+
+1. [Start cloud setup](https://my.home-assistant.io/redirect/config_flow_start/?domain=kumo_cloud)
+   or open **Settings → Devices & services → Add integration** and search
+   for **Mitsubishi Comfort**. The cloud setup form includes **Sensors only**.
+2. Enter the email and password you use in the Comfort app. Select
+   **Sensors only** if you want monitoring without cloud controls.
+3. Choose a site if prompted. Look for an entry named after your site,
+   such as **Kumo Cloud - Home**. Check its devices and readings against
+   the Comfort app.
+
+Home Assistant may discover a Wi-Fi adapter on your network and offer the
+first setup automatically. You can always start setup manually. No YAML
+configuration is required.
+
+**More than one site?** Add the integration again with the same account.
+Only unconfigured sites appear. Each site has its own options and can
+reload independently. Multi-site setup has been tested with simulated
+sites. After a restart, check that all your sites stay signed in.
 
 ### Use cloud sensors with local climate control
 
-Climate and sensors are enabled by default. Choose **Sensors only** at
-setup or under **Settings → Devices & services → Mitsubishi Comfort →
-Configure** for the cloud entry. Reassign automations and dashboard
-controls that target the cloud thermostat before switching. The entry
-reloads and stops providing the cloud climate entity. Switch back to
-restore it with the same unique ID.
-
-Sensor IDs stay the same. Polling, Socket.IO, diagnostics and supported
-wireless sensors continue to work. A cloud outage can still make these
-sensors unavailable. The built-in LAN integration is optional and manages
-its own entities. This integration never sends a failed local command
-through the cloud.
-
-## Entities created
-
-Per zone:
-
-| Entity | Notes |
-|---|---|
-| `climate.<zone>` | Full climate control. Exposes `current_temperature`, `current_humidity` (when the API reports it), target setpoint(s), HVAC mode, fan speed, vane position |
-| `sensor.<zone>_temperature` | Room temperature |
-| `sensor.<zone>_humidity` | Room humidity (when reported) |
-| `sensor.<zone>_firmware` | WiFi adapter firmware version (diagnostic) |
-| `sensor.<zone>_wifi_signal` | WiFi adapter RSSI (diagnostic) |
-| `sensor.<zone>_filter_reminder` | Next filter maintenance date (diagnostic) |
-
-When a PAC-USWHS003-TH-1 wireless sensor is attached:
-
-| Entity | Notes |
-|---|---|
-| `sensor.<zone>_wireless_sensor_battery` | Battery level |
-| `sensor.<zone>_wireless_sensor_signal` | Wireless sensor RSSI |
-| `sensor.<zone>_wireless_sensor_temperature` | Wireless sensor temperature |
-| `sensor.<zone>_wireless_sensor_humidity` | Wireless sensor humidity |
-
-All entities for a given indoor unit are grouped under a single HA device. The device page shows the vendor model description (falling back to the material code), the unit's firmware (`serialProfile`), and the serial number reported by the Comfort cloud.
-
-## Behavior notes
-
-### Availability
-
-If an adapter disappears or is replaced, its entities become unavailable.
-The same adapter returning to its zone reuses the original entities.
-An invalid wireless temperature or humidity reading and a filter reminder
-without a valid time zone show as unknown until valid data arrives.
-
-The thermostat becomes unavailable when a site poll or its device-detail
-refresh fails, or when its zone/device data is missing. Cached commands do
-not count as a successful refresh.
-
-Some working units are incorrectly reported as disconnected by the cloud.
-When the connection flag is false or missing, the integration accepts the
-device response's `updatedAt` timestamp as a fallback for up to five minutes.
-Repeatedly fetching the same old response does not extend that window.
-Missing, invalid, timezone-less, or future timestamps cannot override an
-offline flag. With normal one-minute polling, expiration is reflected on
-the next poll. This is a bounded cloud-telemetry heuristic, not a direct
-network reachability check.
-
-### Live updates
-
-After setup, the integration also connects to the Comfort cloud's Socket.IO
-service, the push channel the Comfort app uses, and subscribes to each polled
-unit. Device changes (room temperature, setpoints, mode, fan, vane and the
-connection flag) then reach Home Assistant within seconds instead of at the next
-poll, and a pushed reading that matches a pending command confirms it.
-
-The one-minute poll keeps running unchanged and stays the source of truth:
-
-- A push only updates a unit that already has polled data, and it never makes
-  an entity available on its own. Availability still follows the poll (see
-  Availability above); a failed poll makes entities unavailable even while
-  pushes arrive.
-- A pushed reading older than the polled one (by `updatedAt`), or older than the
-  last applied push (by the event's send time), is ignored. A push supersedes a
-  poll or command readback that started before it. A `null` pushed value never
-  replaces a polled one. If an older poll or command readback omits humidity,
-  Home Assistant keeps the newer reading, including 0%. A newer snapshot can
-  still clear the reading.
-- When the socket drops or cannot connect, the integration reconnects with
-  backoff from 2 s up to 60 s, and the poll alone keeps entities current in
-  the meantime. A token the socket rejects gets one shared refresh; an account
-  that needs reauthentication waits for the poll's reauthentication flow.
-
-Download Diagnostics shows the push connection state and event count.
-
-### HVAC idle inference
-
-The Kumo Cloud V3 API does not expose a "compressor running" signal — only the
-configured operation mode and power state. Without inference, `hvac_action`
-would report `HEATING`/`COOLING` continuously whenever a unit is on in that
-mode, which is wrong for tile glow, energy dashboards, history graphs, and any
-automation keyed on `hvac_action`.
-
-The integration infers `HVACAction.IDLE` from the current vs. target
-temperature delta: in HEAT, COOL, AUTO_HEAT, and AUTO_COOL, it flips to `IDLE`
-once the room is past setpoint by 1.0 °F. This is a proxy — inverter mini
-splits modulate, so a unit reading `IDLE` may still be drawing a small amount
-of power.
-
-### Polling and diagnostics
-
-Each site shares four concurrent reads. Device details go first. A healthy
-unit can publish while another unit waits. The site has a 45-second read
-budget. A rate limit pauses requests on the same account, including token
-refresh. Short waits allow up to two retries with jitter. Longer waits
-defer work to a later poll and commands can fail during the cooldown.
-
-Downloaded diagnostics show versions, the latest update source, successful
-poll and push times and an availability reason for each unit. Compare the
-accepted room temperature with the zone adapter before synchronization and
-any wireless sensor. The reported display offset is shown without applying
-a correction.
-
-### Command caching
-
-Cloud writes to one unit wait five seconds after the previous attempt.
-Compatible queued changes can share one request. Mode changes and conflicting
-values keep their order. Other units have independent queues.
-
-The Comfort cloud API can take up to a minute to reflect a command. After the
-cloud accepts a setting, the climate entity displays it while waiting for a
-matching device reading. Pending settings are kept separately from telemetry
-and expire after two minutes, even if `updatedAt` is missing or malformed.
-Rejected commands do not become pending state, and a timed-out command is not
-automatically resent because the cloud may already have accepted it.
-Overlapping polls and command readbacks use a shared request sequence so an
-older response cannot overwrite newer readings or availability.
-
-When a successful site poll no longer lists a unit, the integration clears
-its pending settings and fails any commands still waiting to be sent.
-If the unit returns, mode changes use its newly reported targets. A failed
-poll alone does not clear pending settings.
-
-Combined `climate.set_temperature` calls validate the requested HVAC mode and
-temperature together, then submit one command. For example, a call with
-`hvac_mode: heat` sets the heating target even when the unit is currently cooling
-or off.
-
-Temporary failures or empty responses from the optional device-profile endpoint
-retain the last valid capabilities and temperature limits, allowing controls to
-continue working. A successful profile refresh replaces the cached profile.
-
-Every outgoing setpoint, including the other target preserved on a mode
-change, must be finite, within the device limits and on a 0.5 °C step.
-An invalid auto range stops the entire command. For increment errors the
-integration reports which target needs correction without logging the
-cloud response.
-
-### Command scheduling
-
-Each indoor unit waits five seconds after a cloud write attempt before the next
-write. Different units can send concurrently. Independent changes waiting for
-the same unit can share a request. Conflicting values and mode changes stay in
-order. A mode change picks up accepted targets at dispatch time. Cancelling a
-queued call withdraws it. Once dispatched, the request finishes independently
-and is never replayed because a caller cancelled.
-
-### Temperature conversion
-
-Mitsubishi systems store temperatures in 0.5 °C steps but use a proprietary
-Fahrenheit-to-Celsius mapping that diverges from standard arithmetic at
-several setpoints (64–66 °F and 69–72 °F). The integration uses Mitsubishi's
-lookup table for setpoints and display, eliminating the ~1 °F drift that
-standard rounding causes for Fahrenheit users. Values outside the lookup
-table fall back to standard conversion.
-
-The indoor temperature sensor and thermostat both display 22 °C as 71 °F.
-Before 1.5.1, the standalone sensor reported 71.6 °F for that reading.
-Check automations with Fahrenheit thresholds near the old values. A sensor
-set explicitly to Celsius retains the original reading. The optional wireless
-sensor measures a separate temperature and uses Home Assistant’s conversion.
-
-When Home Assistant uses Celsius, readings and setpoints stay in Celsius and
-use 0.5 °C setpoint steps. Changing HA's unit system updates the climate entity's
-conversion behavior without requiring a reload. Fractional Fahrenheit inputs
-use the nearest whole Fahrenheit entry within the table. For example,
-68.9 °F selects 69 °F, which Mitsubishi maps to 21 °C.
-
-### Authentication failures
-
-An authenticated request rejected with 401 or 403 gets one token refresh and
-one retry. Concurrent requests share token rotation, and replacement tokens
-are saved to the config entry. If authentication still fails, Home Assistant
-prompts for reauthentication. This applies to polling and command requests;
-network failures remain connection errors.
-
-## Comparison to other Mitsubishi integrations
-
-Several Home Assistant integrations talk to Mitsubishi mini-splits. They make
-different tradeoffs; pick whichever matches your setup.
-
-### vs. [Home Assistant's built-in Mitsubishi Comfort integration](https://www.home-assistant.io/integrations/mitsubishi_comfort/)
-
-The built-in `mitsubishi_comfort` integration was introduced in Home Assistant
-2026.6. It polls and controls indoor units directly over your local network.
-During setup, it uses your Kumo Cloud account to discover devices and retrieve
-their local credentials.
-
-**Choose the built-in integration** if Home Assistant can reach your units over
-the local network and you want local control. Updates ship with Home Assistant.
-
-**Choose this integration** if you need cloud control without direct network
-access to your units, or if you want these features:
-- Per-zone **standalone temperature and humidity sensor entities**, independent
-  of the climate entity — usable in history graphs, templates, and automations
-  without `state_attr()` indirection
-- **Wireless sensor (PAC-USWHS003-TH-1) entities**: battery, signal strength,
-  temperature, humidity
-- **Filter maintenance reminder** sensor
-- **WiFi adapter firmware and signal strength** as diagnostic sensors
-- **Last-mode memory** across off/on cycles
-
-Different domain names (`kumo_cloud` vs `mitsubishi_comfort`) mean both can be
-installed simultaneously without conflict.
-
-### vs. [dlarrick/hass-kumo](https://github.com/dlarrick/hass-kumo)
-
-`hass-kumo` is the long-running community integration. Architecturally it's
-**local-first**: it controls units over your LAN via the encrypted CoAP
-protocol (using the [`pykumo`](https://github.com/dlarrick/pykumo) library),
-with the Kumo Cloud contacted only during initial setup.
-
-**Choose `hass-kumo` if you want:**
-- **Local control** — no cloud round-trips during normal operation; works
-  during internet outages
-- **Outdoor temperature** reporting from a Kumo Station accessory
-- The Mitsubishi Kumo Station thermostat hub features
-
-**Choose this integration if you want:**
-- **Pure cloud setup** with no LAN requirements — your HA instance and your
-  mini-splits don't need to be on the same network
-- Standalone per-zone sensor entities (in `hass-kumo` these live on the
-  climate entity's attributes)
-- **Filter maintenance reminders**
-- No `pykumo` dependency
-
-Different domain names (`kumo_cloud` vs `kumo`) mean both can be installed
-simultaneously without conflict.
-
-## Fan Speed Reference
-
-These are the default label mappings. The integration honors explicit
-profile exclusions for automatic fan speed, fixed vane positions and
-swing. A speed count alone cannot identify the names of the supported
-speeds. Compare the choices with your model’s Comfort app and remote.
-
-| HA Label | Comfort App | API Value |
-|----------|-------------|-----------|
-| auto     | Auto        | auto      |
-| quiet    | Quiet       | superQuiet |
-| low      | Low         | quiet     |
-| medium   | Medium      | low       |
-| high     | High        | powerful  |
-| powerful | Powerful    | superPowerful |
-
-## Vane Position Reference
-
-| HA Label | Comfort App | API Value |
-|----------|-------------|-----------|
-| auto     | Auto        | auto      |
-| swing    | Swing       | swing     |
-| lowest   | Lowest      | vertical  |
-| low      | Low         | midvertical |
-| middle   | Middle      | midpoint  |
-| high     | High        | midhorizontal |
-| highest  | Highest     | horizontal |
-
-## Credits
-
-### Individual contributors
-
-- [jjustinwilson](https://github.com/jjustinwilson/comfort_HA) — Original integration and V3 API reverse engineering
-- [ekiczek](https://github.com/ekiczek/comfort_HA) — Mitsubishi F/C temperature lookup tables (PR #23, hass-kumo PR #199)
-- [smack000](https://github.com/smack000/comfort_HA) — Command caching, coordinator refactor, sensor entities, auto heat/cool mode
-- [tw3rp](https://github.com/jjustinwilson/comfort_HA/pull/2#issuecomment-2974732965) — Dual setpoint support for auto heat/cool, improved entity availability, API rate limiting with exponential backoff
-- [greginno](https://github.com/jjustinwilson/comfort_HA/issues/26) — Reported and prototyped the `current_humidity` property mapping
-- [mataiwilson](https://github.com/jjustinwilson/comfort_HA/pull/29) — Identified and fixed the swallowed `KumoCloudAuthError` in `login()`
-
-### Patterns adapted from sibling projects
-
-- [dlarrick/hass-kumo](https://github.com/dlarrick/hass-kumo) — Diagnostics support, last-HVAC-mode memory pattern, DHCP MAC prefixes, pre-commit configuration, temperature-module extraction.
-- [EnumC/ha_kumo_ws](https://github.com/EnumC/ha_kumo_ws) (MIT) — Kumo Cloud Socket.IO endpoint, subscription events, and the reconnect and token-rejection handling used for live updates.
-- HA Core [mitsubishi_comfort](https://github.com/home-assistant/core/tree/dev/homeassistant/components/mitsubishi_comfort) (by [@nikolairahimi](https://github.com/nikolairahimi)) — `KumoCloudEntity` base class, `ConfigEntry.runtime_data` migration, `hvac_action` lookup-table style.
-
-## License
-
-MIT — see [LICENSE](LICENSE).
-
-### Troubleshooting incomplete adapters
-
-If a paired adapter lacks a serial number on three successful site polls,
-Home Assistant raises one Repairs warning for the entry. Other units keep
-working. Verify the pairing in Comfort and reload the entry to discover
-entities that were missing at setup. A complete poll clears the warning.
-
-The cloud integration continues to infer idle from temperatures. A boolean
-standby value in a push, if present, is recorded with its timestamp for
-diagnosis only. Neither inferred idle nor standby establishes compressor
-operation.
+Before switching an existing site, point dashboard controls and automations
+at the local thermostat for each unit. In **Settings → Devices & services →
+Mitsubishi Comfort**, choose **Configure** on the cloud entry, enable
+**Sensors only** and save.
+
+The site reloads. The cloud thermostats stop providing controls, and the
+sensor IDs stay the same. Cloud readings still need internet access.
+A failed local command never triggers a cloud command. Clear **Sensors only**
+to restore the cloud thermostats with their original unique IDs.
+
+## Upgrade
+
+Use your installation method to update the integration, then restart Home
+Assistant. For a manual update, replace the `kumo_cloud` folder with the
+one from the new ZIP. **Keep the existing site entry** to preserve entity
+IDs, dashboard cards and automations.
+
+- **Coming from a version before 1.5.1?** Check Fahrenheit thresholds
+  on the indoor temperature sensor. At 22 °C it now shows **71 °F**,
+  matching the thermostat. Earlier versions showed 71.6 °F. An automation
+  that triggers above 71.5 °F will no longer fire at that reading.
+  Celsius readings and setpoints are unchanged.
+- **Coming from 1.4.x?** Follow Home Assistant's sign-in prompt if it
+  appears. After verifying the saved tokens, the integration removes the old
+  password from the entry. Older backups may still contain it.
+
+See the [changelog](CHANGELOG.md) for version-specific changes.
+
+## Entities
+
+Open an indoor unit's device page to find its entities. Home Assistant
+generates the entity IDs from your installation, so copy the IDs from
+that page when writing automations.
+
+| Entity | What it provides |
+| --- | --- |
+| Climate | A thermostat with the modes and controls available for that unit. Omitted in **Sensors only** mode. |
+| Temperature and Humidity | Separate indoor readings for graphs and automations. Humidity depends on the unit reporting it. |
+| Firmware and WiFi Signal | The Wi-Fi adapter's firmware version and signal strength (dBm). |
+| Filter Reminder | When Comfort **last sent** a filter reminder. Check `reminders_enabled` and `reminder_interval_days` for the reported settings. |
+| Wireless Sensor Temperature and Humidity | Readings from the optional PAC-USWHS003-TH-1 at its own location. |
+| Wireless Sensor Battery and Signal | The wireless sensor's battery percentage and signal strength in dBm. |
+
+New indoor units and attached wireless sensors appear on the next successful
+site poll. If an adapter disappears or is replaced, its old entities become
+unavailable. The same adapter returning to its zone reuses its entities.
+Kumo Station outdoor readings are outside the scope of this cloud integration.
+
+## Thermostat controls
+
+Supported modes include Heat, Cool, Dry, Fan only, Heat/Cool and Off.
+Mitsubishi Auto appears as **Heat/Cool** (`heat_cool`) with a lower heating
+target and an upper cooling target. Turning a unit back on restores the
+last supported mode you selected in Home Assistant when available. That
+memory survives an integration reload and clears on a Home Assistant restart.
+
+- **Temperature targets** use 0.5 °C or 1 °F steps. The thermostat and indoor
+  temperature sensor use Mitsubishi's Fahrenheit table. For example,
+  68.9 °F rounds to 69 °F and selects 21 °C. The wireless sensor uses
+  Home Assistant's standard conversion. You can set the indoor sensor
+  to Celsius in its entity settings to see the original reading.
+- **Fan** options can include `auto`, `quiet`, `low`, `medium`, `high` and
+  `powerful`. **Swing** controls the vane with `auto`, `swing`, `lowest`,
+  `low`, `middle`, `high` and `highest`. Choices depend on the device
+  profile. Check the unit's controls before using a value in an automation.
+- **Activity** (`hvac_action`) is an estimate. The integration compares
+  room and target temperatures to infer heating, cooling and idle. Use
+  a power meter to measure energy use.
+
+When writing automations, use Home Assistant's labels. For example,
+`medium` fan speed appears as `low` in the cloud diagnostics. See the
+[fan and vane mappings](custom_components/kumo_cloud/climate.py) for the
+full translation.
+
+### Automation examples
+
+These are individual Home Assistant actions. Replace `climate.living_room`
+with your cloud thermostat's entity ID. Use temperatures in your Home
+Assistant unit system and within the unit's supported range.
+
+**Set Heat mode and a 71 °F target** on a Fahrenheit system. Sending the mode and
+target together applies them in one command, even when the unit is off.
+
+```yaml
+action: climate.set_temperature
+target:
+  entity_id: climate.living_room
+data:
+  hvac_mode: heat
+  temperature: 71
+```
+
+**Set an Auto range of 19 °C to 25.5 °C** on a Celsius system.
+The heating target must be below the cooling target.
+
+```yaml
+action: climate.set_temperature
+target:
+  entity_id: climate.living_room
+data:
+  hvac_mode: heat_cool
+  target_temp_low: 19
+  target_temp_high: 25.5
+```
+
+## Troubleshooting
+
+### Readings are delayed or unavailable
+
+The integration receives live changes through Socket.IO and polls each
+site every minute. If the live connection drops, polling continues while
+the integration reconnects. After a failed site refresh, a successful
+poll restores availability.
+
+| Symptom | What to check |
+| --- | --- |
+| All units at one site are unavailable | Check internet access and the Comfort app. Look for a Home Assistant sign-in prompt. Cloud rate limits can pause requests for every site on the same account. |
+| One thermostat is unavailable | Check the adapter and the unit in Comfort. A failed device refresh can affect just that thermostat. If the cloud reports a missing or false connection flag, a valid device timestamp can keep it available for up to five minutes. |
+| A reading is `unknown` | The cloud may have omitted a value. Invalid wireless readings and filter timestamps without a time zone clear until valid data arrives. A genuine zero is valid. |
+| A unit is missing or Repairs reports an incomplete adapter | Verify the zone pairing in Comfort. Three successful polls with no serial number for the same adapter trigger a warning. A complete poll clears it and discovers the unit. |
+| Thermostats are missing but sensors work | Check **Sensors only** in the site's options. |
+
+### A command is slow or the target changes back
+
+Each unit waits five seconds between cloud write attempts. Compatible
+changes can share a request, and other units can respond independently.
+Once the cloud accepts a change, the thermostat displays the requested
+value until the unit confirms it or two minutes pass.
+
+If a request times out, check the app or wait for a fresh reading before
+trying again. The unit may already have acted on it. The integration
+doesn't automatically resend an uncertain command. If a site poll confirms
+a unit has disappeared, the integration clears its pending and queued changes.
+
+### Comfort rejects a temperature change
+
+Check both targets in the Comfort app, including the one you left unchanged.
+The integration checks each target against the unit's limits and 0.5 °C
+steps. In Auto, the heating target must be lower than the cooling target.
+If either target is invalid, the entire command fails.
+
+### Home Assistant asks you to sign in again
+
+Use **Re-authenticate** on the existing entry. Confirm the account still
+has access to the original site in Comfort. The integration saves your
+email, site ID and a pair of tokens that it refreshes automatically. It
+uses the password only to sign in. Protect your Home Assistant configuration and backups.
+
+### Report a problem
+
+Choose **Download diagnostics** on the integration entry or device page.
+Look for `last_poll`, `last_push` and `unavailable_reason`. For temperature
+differences, compare the indoor and wireless readings. Diagnostics also
+show the reported display offset, which the integration leaves unapplied.
+
+[Open an issue](https://github.com/JoeQuantum/comfort_HA/issues/new) with
+the Home Assistant and integration versions, the unit model, what you
+expected and what you observed in the app and Home Assistant. Share only
+the relevant, sanitized details. Keep credentials, device identifiers
+and raw diagnostics private.
+
+## Contributing and credits
+
+See the [contributor guide](AGENTS.md) for the test matrix, the
+[roadmap](ROADMAP.md#remaining-hardware-and-account-checks) for open
+hardware questions and the [evidence guide](EVIDENCE.md) for how to help.
+
+- [jjustinwilson](https://github.com/jjustinwilson/comfort_HA) created the original integration and reverse engineered the v3 API.
+- [ekiczek](https://github.com/ekiczek/comfort_HA) contributed the Mitsubishi temperature tables.
+- [smack000](https://github.com/smack000/comfort_HA) contributed command caching, the coordinator refactor, sensors and Auto mode.
+- [tw3rp](https://github.com/tw3rp/comfort_HA) contributed dual targets, availability and rate limiting.
+- [greginno](https://github.com/jjustinwilson/comfort_HA/issues/26) investigated humidity reporting. [mataiwilson](https://github.com/jjustinwilson/comfort_HA/pull/29) fixed sign-in error handling.
+- [kris-anderson](https://github.com/JoeQuantum/comfort_HA/pull/6) contributed Socket.IO updates.
+- Jack Mathews contributed [reconnect and Auto fixes](https://github.com/JoeQuantum/comfort_HA/pull/8), [command scheduling and removal cleanup](https://github.com/JoeQuantum/comfort_HA/pull/9), and regression tests.
+
+This project adapts work from [dlarrick/hass-kumo](https://github.com/dlarrick/hass-kumo)
+for diagnostics, mode memory, discovery and tooling,
+[EnumC/ha_kumo_ws](https://github.com/EnumC/ha_kumo_ws) (MIT) for Socket.IO
+and [nikolairahimi's Home Assistant integration](https://github.com/home-assistant/core/tree/dev/homeassistant/components/mitsubishi_comfort)
+for entity and coordinator patterns.
+
+[MIT license](LICENSE)
