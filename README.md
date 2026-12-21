@@ -5,18 +5,27 @@ zone's temperature and humidity in dashboards and automations.
 
 ## How does this differ from Home Assistant Core?
 
-Both integrations control mode, temperature, fan speed and vane position
-on supported units.
+Features vary by unit. This comparison covers [Home Assistant Core 2026.12.3](https://github.com/home-assistant/core/tree/2026.12.3/homeassistant/components/mitsubishi_comfort).
 
-- **[Core](https://www.home-assistant.io/integrations/mitsubishi_comfort/)** talks
-  directly to each unit over your local network after setup. It checks the
-  units every minute and shows temperature and humidity on the thermostat.
-- **This integration** uses the Comfort cloud, so it also works at a
-  remote property. It adds live updates, separate temperature and humidity
-  sensors, and battery and signal readings for wireless sensors.
-- **Use both** by choosing [**Sensors only**](#use-cloud-sensors-with-local-climate-control)
-  here. Core handles the thermostat, and you keep the extra sensors without
-  duplicate controls.
+| Feature | This integration | Home Assistant Core |
+| --- | --- | --- |
+| Control | Kumo Cloud | Local network after setup |
+| Status updates | Live updates plus 60-second polling | 60-second polling |
+| Remote properties | No direct connection to the units needed | Home Assistant must reach each unit |
+| Mode, fan and vane controls | ✅ | ✅ |
+| Dual targets in Auto | ✅ | ✅ |
+| Temperature and humidity | Standalone sensors and thermostat attributes | Thermostat attributes |
+| Wireless sensor battery and signal | ✅ | ❌ |
+| Adapter firmware and Wi-Fi signal sensors | ✅ | ❌ |
+| Filter reminders | ✅ | ❌ |
+| Sensors-only mode | ✅ | ❌ |
+| Heating, cooling and idle | Estimated from mode and temperatures | Device mode and standby flag |
+| Control during an internet outage | ❌ | ✅ While already running |
+
+**Use both** for local control and extra sensors. Set up the
+[built-in thermostat](https://www.home-assistant.io/integrations/mitsubishi_comfort/)
+and select [**Sensors only**](#use-cloud-sensors-with-local-climate-control)
+here to avoid duplicate controls.
 
 ## Install
 
