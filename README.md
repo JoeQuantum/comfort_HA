@@ -71,10 +71,12 @@ identifiers. Sites share an account cooldown while each entry manages its
 own login, monitoring options and reloads. Reauthentication checks access
 to the original site.
 
-All zones in the selected site are discovered automatically. The password is
-used only during sign-in. Home Assistant stores the account name, site and
-token pair. Protect your configuration and backups accordingly. Existing
-passwords are removed from the active entry once its saved tokens work.
+All zones in the selected site are discovered automatically. New units and
+wireless sensors appear on the next successful site poll without a reload.
+
+The password is used only during sign-in. Home Assistant stores the account
+name, site and token pair. Protect your configuration and backups accordingly.
+Existing passwords are removed from the active entry once its saved tokens work.
 Older backups may still contain them. If tokens are missing or revoked, use
 the Home Assistant reauthentication prompt to keep the same entities.
 
@@ -124,6 +126,11 @@ All entities for a given indoor unit are grouped under a single HA device. The d
 ## Behavior notes
 
 ### Availability
+
+If an adapter disappears or is replaced, its entities become unavailable.
+The same adapter returning to its zone reuses the original entities.
+An invalid wireless temperature or humidity reading and a filter reminder
+without a valid time zone show as unknown until valid data arrives.
 
 The thermostat becomes unavailable when a site poll or its device-detail
 refresh fails, or when its zone/device data is missing. Cached commands do
@@ -245,6 +252,12 @@ several setpoints (64–66 °F and 69–72 °F). The integration uses Mitsubishi
 lookup table for setpoints and display, eliminating the ~1 °F drift that
 standard rounding causes for Fahrenheit users. Values outside the lookup
 table fall back to standard conversion.
+
+The indoor temperature sensor and thermostat both display 22 °C as 71 °F.
+Before 1.5.1, the standalone sensor reported 71.6 °F for that reading.
+Check automations with Fahrenheit thresholds near the old values. A sensor
+set explicitly to Celsius retains the original reading. The optional wireless
+sensor measures a separate temperature and uses Home Assistant’s conversion.
 
 When Home Assistant uses Celsius, readings and setpoints stay in Celsius and
 use 0.5 °C setpoint steps. Changing HA's unit system updates the climate entity's

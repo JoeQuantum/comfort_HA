@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock
 
 from helpers import IntegrationTestCase, detail
 from homeassistant.components.climate import HVACAction, HVACMode
+from homeassistant.util.unit_system import METRIC_SYSTEM
 
 from custom_components.kumo_cloud.coordinator import (
     KumoCloudDataUpdateCoordinator,
@@ -118,6 +119,7 @@ class PlaceholderTests(IntegrationTestCase):
         self.assertEqual(self.device.zone_data["adapter"]["roomTemp"], 22)
 
     async def test_placeholder_in_zone_list_does_not_reach_the_adapter(self):
+        self.hass.config.units = METRIC_SYSTEM
         sensor = KumoCloudTemperatureSensor(self.device)
         self.assertEqual(sensor.native_value, 22)
         self.api.get_zones.side_effect = lambda _: [

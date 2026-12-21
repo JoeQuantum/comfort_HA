@@ -146,6 +146,7 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
         self.api = api
         self.site_id = site_id
         self.zones: list[dict[str, Any]] = []
+        self.site_revision = 0
         self.devices: dict[str, dict[str, Any]] = {}
         # Record actual detail-fetch success before pending commands can make
         # an empty/failed response look like populated device data.
@@ -321,6 +322,7 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
         self.zone_notifications = notifications
         self.wireless_sensors = sensors
         self._check_adapters()
+        self.site_revision += 1
         return self._snapshot()
 
     def _check_adapters(self) -> None:
@@ -584,9 +586,10 @@ class KumoCloudDevice:
     @property
     def zone_data(self) -> dict[str, Any]:
         """Get the zone data."""
-        # Always get fresh data from coordinator
+        # A zone can remain listed with a null adapter or a replacement unit.
         for zone in self.coordinator.zones:
-            if zone["id"] == self.zone_id:
+            adapter = zone.get("adapter") or {}
+            if zone["id"] == self.zone_id and adapter.get("deviceSerial") == self.device_serial:
                 return zone
         return {}
 

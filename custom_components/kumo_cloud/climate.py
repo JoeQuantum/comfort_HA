@@ -34,7 +34,7 @@ from .const import (
     OPERATION_MODE_VENT,
 )
 from .coordinator import KumoCloudConfigEntry, KumoCloudDevice
-from .entity import KumoCloudEntity
+from .entity import KumoCloudEntity, async_track_devices
 from .last_hvac_mode import recall as recall_last_hvac_mode
 from .last_hvac_mode import remember as remember_last_hvac_mode
 from .temperature import c_to_f, f_to_c
@@ -160,18 +160,16 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Set up Kumo Cloud climate devices."""
-    coordinator = entry.runtime_data
+    known: set[tuple[str, str]] = set()
 
-    entities = []
-    for zone in coordinator.zones:
-        if (zone.get("adapter") or {}).get("deviceSerial"):
-            device_serial = zone["adapter"]["deviceSerial"]
-            zone_id = zone["id"]
+    def discover(zone_id: str, serial: str, _has_sensor: bool) -> None:
+        if (zone_id, serial) in known:
+            return
+        known.add((zone_id, serial))
+        device = KumoCloudDevice(entry.runtime_data, zone_id, serial)
+        async_add_entities([KumoCloudClimate(device)])
 
-            device = KumoCloudDevice(coordinator, zone_id, device_serial)
-            entities.append(KumoCloudClimate(device))
-
-    async_add_entities(entities)
+    async_track_devices(entry, discover)
 
 
 class KumoCloudClimate(KumoCloudEntity, ClimateEntity):

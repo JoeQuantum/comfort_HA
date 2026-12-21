@@ -11,7 +11,9 @@ from custom_components.kumo_cloud import climate, sensor
 
 class MonitoringTests(IntegrationTestCase):
     async def test_switch_keeps_all_sensor_ids_and_restores_climate(self):
-        entry = SimpleNamespace(runtime_data=self.coordinator)
+        entry = SimpleNamespace(
+            async_on_unload=self.addCleanup, runtime_data=self.coordinator
+        )
         self.coordinator.zones[0]["adapter"]["hasSensor"] = True
         baseline = {}
         for mode in (False, True, True, False):
@@ -38,7 +40,9 @@ class MonitoringTests(IntegrationTestCase):
         self.assertIs(self.hass.states.get("climate.local"), local)
 
     async def test_missing_adapter_does_not_create_station_sensors(self):
-        entry = SimpleNamespace(runtime_data=self.coordinator)
+        entry = SimpleNamespace(
+            async_on_unload=self.addCleanup, runtime_data=self.coordinator
+        )
         self.coordinator.zones = [{"id": "auxiliary", "adapter": None}]
         self.coordinator.device_statuses = {"unknown": {"rssi": -74, "oat": 0}}
         entities = []
