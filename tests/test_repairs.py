@@ -12,7 +12,11 @@ from custom_components.kumo_cloud import climate, sensor
 class AdapterRepairTests(IntegrationTestCase):
     async def test_incomplete_adapter_skipped_until_recovered(self):
         entry = SimpleNamespace(
-            runtime_data=self.coordinator, entry_id="entry-a", title="Example"
+            async_on_unload=self.addCleanup,
+            runtime_data=self.coordinator,
+            pref_disable_polling=False,
+            entry_id="entry-a",
+            title="Example",
         )
         self.coordinator.config_entry = entry
         good = {"id": "zone-a", "adapter": detail()}

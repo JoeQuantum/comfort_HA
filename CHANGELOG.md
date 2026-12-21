@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.5.1] - 2026-12-21
+
+### Fixed
+
+- When an adapter disappears or is replaced, its sensors become unavailable.
+  A returning unit reuses its existing entity IDs.
+- Filter reminders with missing or invalid time zones now show unknown
+  until a valid timestamp arrives.
+- Invalid wireless humidity and temperature readings now clear to unknown.
+  A genuine zero remains visible.
+- Newly added indoor units and wireless sensors appear on the next successful
+  site poll without reloading the integration. Sensors-only sites stay read-only.
+- The indoor temperature sensor now uses the same Mitsubishi Fahrenheit
+  conversion as the thermostat. Celsius readings and setpoint behavior are
+  unchanged. Fahrenheit automations may see slightly different readings.
+
 ## [1.5.0] - 2026-12-20
 
 ### Upgrading from 1.4.3
