@@ -6,6 +6,7 @@
 
 - Bundled the Mitsubishi icon at standard and high resolutions for Home
   Assistant versions that support local brand images.
+- Added the heat pumps and air conditioning category to the integration manifest.
 - Enabled all HACS checks, including brand validation, and added Hassfest
   validation on every push and pull request.
 
