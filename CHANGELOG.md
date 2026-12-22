@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.5.2] - 2026-12-22
+
+### Added
+
+- Bundled the Mitsubishi icon at standard and high resolutions for Home
+  Assistant versions that support local brand images.
+- Enabled all HACS checks, including brand validation, and added Hassfest
+  validation on every push and pull request.
+
+This update leaves existing entities, settings and climate controls unchanged.
+
 ## [1.5.1] - 2026-12-21
 
 ### Fixed

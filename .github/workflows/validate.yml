@@ -4,6 +4,9 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   validate:
     runs-on: ubuntu-latest
@@ -12,4 +15,3 @@ jobs:
       - uses: hacs/action@main
         with:
           category: integration
-          ignore: brands
