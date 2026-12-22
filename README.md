@@ -172,4 +172,7 @@ for diagnostics, mode memory, discovery and tooling,
 and [nikolairahimi's Home Assistant integration](https://github.com/home-assistant/core/tree/dev/homeassistant/components/mitsubishi_comfort)
 for entity and coordinator patterns.
 
+The Mitsubishi icon comes from [Home Assistant Brands](https://github.com/home-assistant/brands/tree/e154ec99916596f7c4507ced5f47d5ca6199e43f/core_integrations/mitsubishi_comfort).
+It identifies the supported equipment and does not imply endorsement.
+
 [MIT license](LICENSE)

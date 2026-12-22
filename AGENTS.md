@@ -20,7 +20,9 @@ do
 done
 ```
 
-Reuse prepared environments when the Home Assistant version and dependencies match. Create isolated environments for any missing versions. Run the suite once per version and report versions, counts, failures and skips separately. No live account, private network, HVAC commands or running HA server are needed. The [HACS check](.github/workflows/validate.yml) runs separately on GitHub.
+Reuse prepared environments when the Home Assistant version and dependencies match. Create isolated environments for any missing versions. Run the suite once per version and report versions, counts, failures and skips separately. No live account, private network, HVAC commands or running HA server are needed.
+
+GitHub runs [HACS validation](.github/workflows/validate.yml) and [Hassfest](.github/workflows/hassfest.yml) on pushes and pull requests. Keep all checks enabled. Declare the minimum Home Assistant version in [hacs.json](hacs.json). Hassfest rejects the `homeassistant` key in the integration manifest.
 
 Separately run the minimum-version setup test using Python 3.12 in an
 isolated environment with `homeassistant==2025.1.0` and
