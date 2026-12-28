@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable
+import time
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from random import uniform
@@ -25,6 +26,7 @@ from .const import (
     TOKEN_EXPIRY_MARGIN,
     TOKEN_REFRESH_INTERVAL,
 )
+from .hold import CloudClock
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -66,6 +68,17 @@ class CommandRejected(KumoCloudConnectionError):
         super().__init__("Cloud rejected the command")
 
 
+class RateLimited(KumoCloudConnectionError):
+    """The account's cooldown is too long to wait for. Nothing was sent."""
+
+    def __init__(self) -> None:
+        super().__init__("Cloud account rate limited")
+
+
+class CommandSuperseded(KumoCloudError):
+    """A command was not sent. It was no longer wanted when its turn came."""
+
+
 class KumoCloudAPI:
     """Kumo Cloud API client."""
 
@@ -87,6 +100,7 @@ class KumoCloudAPI:
         )
         self._token_generation = 0
         self._auth_failed = False
+        self.clock = CloudClock()
 
     def _throttle(self, error: ClientResponseError, attempt: int) -> None:
         header = (error.headers or {}).get("Retry-After", "")
@@ -94,13 +108,17 @@ class KumoCloudAPI:
         account = (self.username or "").strip().casefold()
         self._cooldowns[account] = max(self._cooldowns.get(account, 0), monotonic() + delay)
 
+    def _throttled(self) -> bool:
+        account = (self.username or "").strip().casefold()
+        return self._cooldowns.get(account, 0) > monotonic()
+
     async def _wait_for_account(self) -> None:
         """Honor long cooldowns by deferring work to the next poll."""
         deadline = monotonic() + 10
         account = (self.username or "").strip().casefold()
         while (delay := self._cooldowns.get(account, 0) - monotonic()) > 0:
             if self._cooldowns[account] > deadline:
-                raise KumoCloudConnectionError("Cloud account rate limited")
+                raise RateLimited
             await asyncio.sleep(delay)
 
     def _store_tokens(self, tokens: dict[str, Any]) -> None:
@@ -254,14 +272,20 @@ class KumoCloudAPI:
             await self.refresh_access_token()
 
     async def _request(
-        self, method: str, endpoint: str, data: dict[str, Any] | None = None
+        self,
+        method: str,
+        endpoint: str,
+        data: dict[str, Any] | None = None,
+        still_wanted: Callable[[], Awaitable[bool]] | None = None,
     ) -> dict[str, Any]:
         """Recover a rejected token once, for both polls and commands."""
         await self._ensure_token_valid()
         for attempt in range(2):
             generation = self._token_generation
             try:
-                return await self._request_with_retries(method, endpoint, data)
+                return await self._request_with_retries(
+                    method, endpoint, data, still_wanted
+                )
             except KumoCloudAuthError:
                 if attempt:
                     # Do not invalidate a newer token installed by another request.
@@ -272,9 +296,17 @@ class KumoCloudAPI:
         raise KumoCloudAuthError("Authentication failed")
 
     async def _request_with_retries(
-        self, method: str, endpoint: str, data: dict[str, Any] | None
+        self,
+        method: str,
+        endpoint: str,
+        data: dict[str, Any] | None,
+        still_wanted: Callable[[], Awaitable[bool]] | None = None,
     ) -> dict[str, Any]:
-        """Retry reads and explicit throttling, never an ambiguous command timeout."""
+        """Retry reads and explicit throttling, never an ambiguous command timeout.
+
+        still_wanted is asked right before each try, which can come after a cooldown.
+        It may read the unit.
+        """
         url = f"{self.base_url}/{API_VERSION}{endpoint}"
         headers = {
             "x-app-version": API_APP_VERSION,
@@ -285,18 +317,28 @@ class KumoCloudAPI:
         max_retries = 2
 
         for attempt in range(max_retries + 1):
-            await self._wait_for_account()
+            for _ in range(3):
+                await self._wait_for_account()
+                if still_wanted and not await still_wanted():
+                    raise CommandSuperseded("No longer wanted")
+                if not self._throttled():
+                    break
+            else:  # Its reads, or other requests, ran into the limit again each time.
+                raise RateLimited
             headers["Authorization"] = f"Bearer {self.access_token}"
+            started = time.time()
             try:
                 async with asyncio.timeout(30):
                     if method.upper() == "GET":
                         async with self.session.get(url, headers=headers) as response:
+                            self.clock.note(response.headers, started)
                             response.raise_for_status()
                             return await response.json()
                     elif method.upper() == "POST":
                         async with self.session.post(
                             url, headers=headers, json=data
                         ) as response:
+                            self.clock.note(response.headers, started)
                             if response.status in (400, 422):
                                 try:
                                     body = await response.json()
@@ -394,11 +436,16 @@ class KumoCloudAPI:
             raise
 
     async def send_command(
-        self, device_serial: str, commands: dict[str, Any]
+        self,
+        device_serial: str,
+        commands: dict[str, Any],
+        still_wanted: Callable[[], Awaitable[bool]] | None = None,
     ) -> dict[str, Any]:
         """Send command to device."""
         data = {"deviceSerial": device_serial, "commands": commands}
-        response = await self._request("POST", "/devices/send-command", data)
+        response = await self._request(
+            "POST", "/devices/send-command", data, still_wanted
+        )
         if isinstance(response, dict) and (
             response.get("success") is False
             or response.get("error")

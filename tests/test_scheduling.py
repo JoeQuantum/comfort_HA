@@ -17,7 +17,7 @@ class SchedulingTests(IntegrationTestCase):
         self.release = asyncio.Event()
         self.sent = []
 
-        async def submit(serial, values):
+        async def submit(serial, values, _still_wanted=None):
             self.sent.append((serial, values))
             if len(self.sent) == 1:
                 self.entered.set()

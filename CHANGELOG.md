@@ -1,5 +1,63 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- In Heat/Cool, new targets wait for the last ones to settle. On live units, two
+  different range changes 5 to 65 seconds apart ended on the first one in 11 of
+  36 tries. A second change now waits until the unit has confirmed the first,
+  for up to two minutes. The action returns right away and the thermostat shows
+  the new targets. If the cloud refuses them later, the log says so. Turning a
+  unit off or changing its mode never waits for this.
+- An accepted change stays on the thermostat until it has failed. A late report
+  could show the old target, or a unit that was just turned off as running,
+  while the integration was already correcting it. The reported state now shows
+  when the last repeat fails, or when someone changed the unit elsewhere.
+- An accepted change also stays shown until the unit itself reports it, for up
+  to 30 seconds. The read right after a command only returns the cloud's copy,
+  and the next report could still be from before it. This covers every mode, fan
+  speeds and vanes. A change made elsewhere in those 30 seconds shows that much
+  later.
+- Targets set while a unit has dropped out of Heat/Cool are sent with that mode.
+  The unit is read once more first. If someone turned it off or chose another
+  mode, or the read fails, nothing is sent and the action fails. Targets that
+  were waiting only leave a warning in the log.
+
+### Fixed
+
+- Heat/Cool targets that a unit dropped are sent again. The integration reads
+  the unit three minutes after a change and repeats it, at most twice, if the
+  unit went back to older targets.
+- A unit that turns itself back on after an off is turned off again. This also
+  covers other mode changes within two minutes of a Heat/Cool command. The
+  check runs once and repeats the change once.
+- Heat/Cool sent to a unit that is off or in another mode is checked too. If the
+  unit falls back to Cool or Heat within two minutes, Heat/Cool is sent again
+  once.
+- A mode change that the cloud dropped before the unit got it is sent again once,
+  whichever mode it was. The unit is read 160 seconds after a plain mode change,
+  because the cloud holds a command for about 150 seconds before it gives up. New
+  targets set after such a drop are sent with Heat/Cool too. An off made anywhere
+  else is never undone this way.
+- A command that can turn a unit on and had to wait, for a cooldown or a new token, reads
+  the unit once more before it goes out. If someone turned the unit off elsewhere in the
+  meantime, it isn't sent, and the action fails.
+- Changes made right after turning a unit on are no longer refused. The unit's next
+  report can still say off, and the cloud takes no targets or fan speeds for a unit
+  that is off. Heat/Cool targets now wait until the unit reports that it is on. Other
+  changes are tried again for up to 15 seconds after the turn-on. If the unit still
+  says off after 30 seconds, it's taken as turned off elsewhere, and nothing is sent.
+- A target from the Comfort app that a Home Assistant change replaced is corrected
+  if it comes back.
+- Targets from a command that timed out are not copied into later commands unless a
+  read shows that they arrived.
+- A mode or single-target change no longer copies an old target from a late
+  cloud report.
+
+A command that timed out is still never sent again. See the
+[measurements](https://github.com/smack000/comfort_HA/blob/main/docs/cloud-behavior.md) behind these rules.
+
 ## [1.5.2] - 2026-12-22
 
 ### Added

@@ -86,7 +86,7 @@ defaults until the evidence supports a change.
 | Kumo Station | Verify cloud station identity, outdoor temperature, Wi-Fi signal and their units. Cover absent, multiple, stale, zero and negative readings before adding sensors. |
 | Models, fans and vanes | Compare model names with nameplates and pair each app label with its returned API value. Verify speed counts and quiet, auto and swing behavior before changing mappings. |
 | Multi-site sessions | Check whether signing in or refreshing tokens for a second site invalidates the first session. Verify both sites after a restart. |
-| Reconnects and acknowledgements | Compare app, push and poll timing after reconnects and physical remote overrides. Observe how quickly a manual change appears. Never repeat a command just to measure a lost acknowledgement. |
+| Reconnects and acknowledgements | Compare app, push and poll timing after reconnects and physical remote overrides. Observe how quickly a manual change appears. [Late Heat/Cool reports](EVIDENCE.md#late-heatcool-reports) are measured. Never repeat a command just to measure a lost acknowledgement. |
 
 ### Deferred design work
 

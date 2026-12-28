@@ -16,6 +16,7 @@ from custom_components.kumo_cloud.coordinator import (
     KumoCloudDataUpdateCoordinator,
     KumoCloudDevice,
 )
+from custom_components.kumo_cloud.hold import CloudClock
 
 PROFILE = {
     "hasModeHeat": True,
@@ -70,6 +71,7 @@ class IntegrationTestCase(HATestCase):
             get_zone_notification_preferences=AsyncMock(return_value={}),
             refresh_access_token=AsyncMock(),
             send_command=AsyncMock(return_value={}),
+            clock=CloudClock(),
         )
         self.coordinator = KumoCloudDataUpdateCoordinator(self.hass, self.api, "site-a")
         await self.coordinator.async_refresh()

@@ -100,6 +100,7 @@ def _observations(coordinator: KumoCloudDataUpdateCoordinator, serial: str) -> d
         "last_push": None,
         **coordinator.observations.get(serial, {}),
         "unavailable_reason": device.unavailable_reason,
+        "heat_cool": coordinator.guard(serial).describe(),
         "device_room_temp": device.device_data.get("roomTemp"),
         "displayed_room_temp": device.room_temperature,
         "wireless_temperature": (device.wireless_sensor_data or {}).get("temperature"),

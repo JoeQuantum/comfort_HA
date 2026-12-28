@@ -3,13 +3,14 @@
 import asyncio
 from datetime import datetime, timedelta
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from aiohttp import ClientResponseError
 from helpers import HATestCase, IntegrationTestCase
 from homeassistant.exceptions import ConfigEntryAuthFailed
 
 from custom_components.kumo_cloud.api import (
+    CommandSuperseded,
     KumoCloudAPI,
     KumoCloudAuthError,
     KumoCloudConnectionError,
@@ -230,6 +231,51 @@ class APIAuthTests(HATestCase):
         with self.assertRaises(KumoCloudConnectionError):
             await self.api.get_sites()
         self.assertEqual(self.session.get.call_count, 3)
+
+    async def test_a_command_no_longer_wanted_after_a_cooldown_is_not_sent(self):
+        self.session.post.return_value = Response(429, retry="0")
+        wanted = AsyncMock(side_effect=[True, False])
+        with self.assertRaises(CommandSuperseded):
+            await self.api.send_command("unit-a", {"operationMode": "auto"}, wanted)
+        self.session.post.assert_called_once()
+
+    async def throttled_reads(self, answers):
+        """Send a command whose own read runs into the limit, and count the asks."""
+        self.session.post.return_value = Response(body={})
+        asked = []
+
+        async def wanted():
+            asked.append(None)
+            if len(asked) < answers[0]:
+                error = ClientResponseError(Mock(), (), status=429)
+                self.api._throttle(error, 0)
+            return len(asked) < answers[1]
+
+        async def pause(seconds):
+            if seconds:
+                self.api._cooldowns.clear()
+
+        with patch("custom_components.kumo_cloud.api.asyncio.sleep", pause):
+            try:
+                await self.api.send_command("unit-a", {"operationMode": "auto"}, wanted)
+            finally:
+                self.asked = len(asked)
+
+    async def test_a_command_is_judged_again_after_a_cooldown_its_read_ran_into(self):
+        await self.throttled_reads((2, 9))
+        self.assertEqual(self.asked, 2)
+        self.session.post.assert_called_once()
+
+    async def test_a_command_no_longer_wanted_after_that_cooldown_is_not_sent(self):
+        with self.assertRaises(CommandSuperseded):
+            await self.throttled_reads((2, 2))
+        self.session.post.assert_not_called()
+
+    async def test_a_command_gives_up_when_its_reads_stay_throttled(self):
+        with self.assertRaises(KumoCloudConnectionError):
+            await self.throttled_reads((9, 9))
+        self.assertEqual(self.asked, 3)
+        self.session.post.assert_not_called()
 
     async def test_command_timeout_is_not_replayed(self):
         self.session.post.side_effect = TimeoutError

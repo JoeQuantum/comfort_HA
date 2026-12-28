@@ -98,6 +98,14 @@ below the cooling target. Use 0.5 °C or 1 °F steps.
   available. Restarting Home Assistant clears that memory.
 - **Fan and vane** — Use the labels shown on the thermostat. For example, `medium`
   fan speed appears as `low` in cloud diagnostics.
+- **Quick changes in Heat/Cool** — A second range change can take up to two minutes
+  to reach the unit. The adapter could otherwise undo it with the first one. The
+  thermostat shows the new range right away, and only the latest one is sent.
+  Restarting Home Assistant drops a change that's still waiting. Turning a unit
+  off or changing its mode never waits for this.
+- **Changes stay shown** — In Heat/Cool the adapter can briefly go back to older
+  settings. The thermostat keeps showing your change while the integration checks
+  and corrects it. If that fails, you see what the unit reports.
 - **Activity** — Home Assistant estimates `hvac_action` from room and target
   temperatures. An `idle` reading doesn't guarantee the compressor has stopped.
 
@@ -140,13 +148,21 @@ so readings continue to update if the live connection drops.
 | One unit is missing | Check its adapter pairing in Comfort. Three successful polls without a serial number trigger a Repairs warning. |
 | A sensor shows `unknown` | Check for missing data, invalid wireless readings or a filter timestamp without a time zone. |
 | A temperature change is rejected | Check both targets against the unit’s limits, including the target you left unchanged. |
-| A command is delayed or the target changes back | Writes to one unit are spaced five seconds apart. Home Assistant shows an accepted target for up to two minutes while awaiting confirmation. |
+| A command is delayed or the target changes back | Writes to one unit are spaced five seconds apart. Home Assistant shows an accepted target for up to two minutes while awaiting confirmation. In Heat/Cool, the unit can go back to old targets, sometimes after a fan change about half a minute later. The thermostat keeps showing yours, and they're sent again after about three minutes. If the old targets come back on the thermostat, that has failed twice. |
+| A unit turns itself back on | In Heat/Cool, the adapter can undo an off sent within two minutes of a range change. The integration turns the unit off again, usually within about two minutes. The thermostat shows off meanwhile. |
+| A change made in the Comfort app is undone | Going back to targets Home Assistant sent or replaced in the last few minutes looks the same as a dropped command. So does putting a unit in Cool or Heat, on the same targets, within two minutes of Home Assistant setting Heat/Cool or turning it off. Make the change again. |
+| A change made in the Comfort app shows late | Within 30 seconds of a change from Home Assistant, it can take that long to appear. Targets the unit had in the last 15 minutes can take three minutes in Heat/Cool. An off made right after Home Assistant turned the unit on, before it has seen the unit running, takes 30 seconds and until the next read. |
+| An action fails with "turned off elsewhere while this waited" | The command had to wait more than six seconds, and the unit was off when its turn came. Turn it on again if you still want it on. |
+| Dry turns itself off again | In rooms at 62 to 65 °F, the tested units left Dry by themselves within two minutes and went back to the mode before it. The thermostat then shows that mode. Sending Dry again didn't help. |
 
 **If a command times out**, check the app before trying again. The unit may
-already have acted on it. The integration won't resend it automatically.
+already have acted on it. The integration won't resend it automatically. It only
+repeats a command the cloud accepted, after a read shows that the unit went back to
+older settings or that the cloud dropped the command.
 
 For more detail, choose **Download diagnostics** on the site or device and check
-`last_poll`, `last_push` and `unavailable_reason`.
+`last_poll`, `last_push` and `unavailable_reason`. `heat_cool` shows targets that
+are waiting and commands still being checked.
 
 [Report an issue](https://github.com/JoeQuantum/comfort_HA/issues/new) with the
 unit model, Home Assistant and integration versions, and what you saw in the app
