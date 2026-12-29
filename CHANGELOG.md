@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.5.4] - 2026-12-29
+
+### Licensing
+
+- Added the missing MIT copyright notices for ENUMC and Doug Larrick.
+- Included the full MIT license in the integration folder so it ships with
+  HACS installations and manual ZIP downloads.
+
+This release leaves integration behavior and settings unchanged.
+
 ## [1.5.3] - 2026-12-29
 
 ### Fixed
