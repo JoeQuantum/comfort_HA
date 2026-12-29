@@ -10,6 +10,11 @@ from homeassistant.config_entries import ConfigFlow, ConfigFlowResult, OptionsFl
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import AbortFlow
+from homeassistant.helpers.selector import (
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
+)
 
 from .api import KumoCloudAPI, KumoCloudAuthError, KumoCloudConnectionError
 from .const import (
@@ -25,13 +30,15 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
+PASSWORD_SELECTOR = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
 DATA_SCHEMA_USER = vol.Schema(
     {
         vol.Required(CONF_USERNAME): str,
-        vol.Required(CONF_PASSWORD): str,
+        vol.Required(CONF_PASSWORD): PASSWORD_SELECTOR,
         vol.Required(CONF_SENSORS_ONLY, default=False): bool,
     }
 )
+DATA_SCHEMA_REAUTH = vol.Schema({vol.Required(CONF_PASSWORD): PASSWORD_SELECTOR})
 
 
 async def validate_auth(
@@ -110,8 +117,9 @@ class KumoCloudConfigFlow(ConfigFlow, domain=DOMAIN):
                 errors["base"] = "invalid_auth"
             except KumoCloudConnectionError:
                 errors["base"] = "cannot_connect"
-            except Exception:
-                _LOGGER.exception("Unexpected exception")
+            except Exception as err:
+                # Exception messages and chained errors can include credentials.
+                _LOGGER.error("Unexpected sign-in error (%s)", type(err).__name__)
                 errors["base"] = "unknown"
 
         return self.async_show_form(
@@ -204,7 +212,7 @@ class KumoCloudConfigFlow(ConfigFlow, domain=DOMAIN):
                 if not any(site["id"] == entry.data[CONF_SITE_ID] for site in info["sites"]):
                     return self.async_show_form(
                         step_id="reauth_confirm",
-                        data_schema=vol.Schema({vol.Required(CONF_PASSWORD): str}),
+                        data_schema=DATA_SCHEMA_REAUTH,
                         errors={"base": "site_missing"},
                     )
                 # Update the entry with new tokens
@@ -221,13 +229,15 @@ class KumoCloudConfigFlow(ConfigFlow, domain=DOMAIN):
                 errors["base"] = "invalid_auth"
             except KumoCloudConnectionError:
                 errors["base"] = "cannot_connect"
-            except Exception:
-                _LOGGER.exception("Unexpected exception during reauth")
+            except Exception as err:
+                _LOGGER.error(
+                    "Unexpected reauthentication error (%s)", type(err).__name__
+                )
                 errors["base"] = "unknown"
 
         return self.async_show_form(
             step_id="reauth_confirm",
-            data_schema=vol.Schema({vol.Required(CONF_PASSWORD): str}),
+            data_schema=DATA_SCHEMA_REAUTH,
             errors=errors,
         )
 

@@ -5,7 +5,11 @@ from unittest.mock import AsyncMock, patch
 
 from helpers import HATestCase
 from homeassistant.config_entries import ConfigEntries
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.selector import TextSelector
+from probatio import Invalid, to_field_list
 
+from custom_components.kumo_cloud.api import KumoCloudAuthError, KumoCloudConnectionError
 from custom_components.kumo_cloud.config_flow import KumoCloudConfigFlow
 
 
@@ -26,8 +30,80 @@ class ConfigFlowTests(HATestCase):
             "custom_components.kumo_cloud.config_flow.validate_auth",
             new=AsyncMock(return_value=self.info),
         )
-        auth.start()
+        self.validate_auth = auth.start()
         self.addCleanup(auth.stop)
+
+    def assert_password_form(self, form, **other_fields):
+        schema = form["data_schema"]
+        self.assertIsInstance(schema.schema["password"], TextSelector)
+        fields = to_field_list(schema, custom_serializer=cv.custom_serializer)
+        password = next(field for field in fields if field["name"] == "password")
+        self.assertEqual(password["selector"]["text"]["type"], "password")
+        self.assertTrue(password["required"])
+        self.assertNotIn("default", password)
+        self.assertNotIn("suggested_value", password)
+        with self.assertRaises(Invalid):
+            schema(other_fields)
+        with self.assertRaises(Invalid):
+            schema({**other_fields, "password": 123})
+        secret = "  synthetic passphrase!  "
+        validated = schema({**other_fields, "password": secret})
+        self.assertEqual(validated["password"], secret)
+        return validated
+
+    async def test_setup_password_selector(self):
+        form = await self.flow.async_step_user()
+        credentials = self.assert_password_form(form, username=self.user["username"])
+        self.assertFalse(credentials["sensors_only"])
+        result = await self.flow.async_step_user(credentials)
+        self.validate_auth.assert_awaited_once_with(self.hass, credentials)
+        self.assertNotIn("password", result["data"])
+
+    async def test_reauth_password_selector(self):
+        entry = SimpleNamespace(data={**self.user, "site_id": "site-a"})
+        form = await self.flow.async_step_reauth(entry.data)
+        self.assertEqual(form["step_id"], "reauth_confirm")
+        credentials = self.assert_password_form(form)
+        with (
+            patch.object(self.flow, "_get_reauth_entry", return_value=entry),
+            patch.object(self.flow, "async_update_reload_and_abort") as update,
+        ):
+            await self.flow.async_step_reauth_confirm(credentials)
+        self.validate_auth.assert_awaited_once_with(
+            self.hass, {"username": self.user["username"], **credentials}
+        )
+        self.assertNotIn("password", update.call_args.kwargs["data"])
+
+    async def test_missing_site_password_selector(self):
+        entry = SimpleNamespace(data={**self.user, "site_id": "site-b"})
+        with patch.object(self.flow, "_get_reauth_entry", return_value=entry):
+            form = await self.flow.async_step_reauth_confirm({"password": "replacement"})
+        self.assertEqual(form["errors"], {"base": "site_missing"})
+        self.assert_password_form(form)
+
+    async def test_sign_in_errors_do_not_expose_passwords(self):
+        entry = SimpleNamespace(data={**self.user, "site_id": "site-a"})
+        secret = "synthetic-secret-in-error"
+        for step, fields in (
+            (self.flow.async_step_user, {"username": self.user["username"]}),
+            (self.flow.async_step_reauth_confirm, {}),
+        ):
+            with (
+                self.subTest(step=step.__name__),
+                patch.object(self.flow, "_get_reauth_entry", return_value=entry),
+            ):
+                self.validate_auth.side_effect = [
+                    KumoCloudAuthError(secret),
+                    KumoCloudConnectionError(secret),
+                    RuntimeError(secret),
+                ]
+                reasons = ("invalid_auth", "cannot_connect", "unknown")
+                with self.assertLogs("custom_components.kumo_cloud", "DEBUG") as logs:
+                    forms = [await step({**fields, "password": secret}) for _ in reasons]
+                self.assertNotIn(secret, "\n".join(logs.output))
+                for form, reason in zip(forms, reasons, strict=True):
+                    self.assertEqual(form["errors"], {"base": reason})
+                    self.assert_password_form(form, **fields)
 
     async def test_new_entry_drops_password(self):
         result = await self.flow.async_step_user(self.user)
