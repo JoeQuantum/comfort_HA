@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.5.3] - 2026-12-29
+
+### Fixed
+
+- Setup and reauthentication now explicitly tell Home Assistant to mask the
+  password, including when the selected site is missing and you need to retry.
+- Unexpected sign-in errors now log only the error type and which step failed
+  so that exception messages cannot reveal credentials.
+
+Existing installations can upgrade without signing in again.
+
 ## [1.5.2] - 2026-12-22
 
 ### Added
