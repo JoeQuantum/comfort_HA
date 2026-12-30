@@ -43,7 +43,11 @@
         "title": "Mitsubishi Comfort Options",
         "description": "Reassign automations that use cloud thermostats before switching to sensors only.",
         "data": {
-          "sensors_only": "Sensors only"
+          "sensors_only": "Sensors only",
+          "resend_undone": "Send a command again when the unit undoes it"
+        },
+        "data_description": {
+          "resend_undone": "Heat/cool units can undo a command minutes after taking it. The integration always reads them again and logs it. With this on, it also sends the command again, at most twice, unless someone changed the unit since."
         }
       }
     }

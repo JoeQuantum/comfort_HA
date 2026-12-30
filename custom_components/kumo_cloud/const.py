@@ -4,6 +4,9 @@ DOMAIN = "kumo_cloud"
 
 # Config entry keys
 CONF_SENSORS_ONLY = "sensors_only"
+# Send a heat/cool command again when a later check finds the unit undid it. Off by
+# default; the change applies without a reload.
+CONF_RESEND_UNDONE = "resend_undone"
 CONF_SITE_ID = "site_id"
 CONF_ACCESS_TOKEN = "access_token"
 CONF_REFRESH_TOKEN = "refresh_token"

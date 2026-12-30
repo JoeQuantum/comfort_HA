@@ -1,7 +1,7 @@
 """Accepted commands are bounded overlays, not replacement telemetry."""
 
 import asyncio
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import ANY, AsyncMock, Mock, patch
 
 from helpers import IntegrationTestCase, detail
 from homeassistant.components.climate import HVACMode
@@ -118,7 +118,7 @@ class CommandCacheTests(IntegrationTestCase):
         second_device = KumoCloudDevice(self.coordinator, "zone-a", "unit-a")
         entered, release = asyncio.Event(), asyncio.Event()
 
-        async def submit(_, command):
+        async def submit(_, command, _still_wanted, _started):
             if command["spCool"] == 22.5:
                 entered.set()
                 await release.wait()
@@ -279,7 +279,7 @@ class CommandCacheTests(IntegrationTestCase):
         self.api.send_command.assert_awaited_once()
         self.assertEqual(self.coordinator.pending_commands("unit-a"), {})
         await self.send({"spHeat": 22})
-        self.api.send_command.assert_awaited_with("unit-a", {"spHeat": 22})
+        self.api.send_command.assert_awaited_with("unit-a", {"spHeat": 22}, ANY, ANY)
         self.assertEqual(self.api.send_command.await_count, 2)
 
     async def test_removal_prevents_late_readback_from_restoring_unit(self):

@@ -101,6 +101,81 @@ explicitly supported on a unit with zero manual speeds.
   cycles with one push start and stop per cycle. Token invalidation between
   two real vendor sessions remains a live check.
 
+## Late Heat/Cool reports
+
+Jack Mathews measured commands and reports on three units with PAC-USWHS002-WF-2
+adapters from December 20 to 27, 2026. The [findings and raw logs](https://github.com/smack000/comfort_HA/blob/main/docs/cloud-behavior.md)
+are in the smack000 fork. They come from one house and one adapter model.
+
+| Measured | Result |
+| --- | --- |
+| One Heat/Cool command alone | 0 of 167 lost, though 99 briefly showed older targets |
+| Two different ones, 5 to 65 seconds apart | 11 of 36 ended on the first |
+| The second one sent by the rule in `hold.py` | 0 of 32 lost, against 3 of 12 at a fixed 20 seconds the same day |
+| Cool, then back to Heat/Cool | 10 of 39 kept the targets from Cool |
+| Off soon after a Heat/Cool command | The unit turned itself back on 3 times |
+| Heat or Cool alone | 0 lost in 24 and 5 trials |
+| Turning a unit on 10 seconds after an off | The cloud dropped the command in 1 of 30 |
+| Heat/Cool sent soon after a change in the app | The unit went back to the app's target in 3 of 9 |
+| Turning a unit on | In 28 of 156 the unit's next report, 0.5 to 4.5 seconds later, still said off. The one after it, 5 to 10 seconds later, was right |
+| A fan change 25 to 36 seconds after a Heat/Cool command | 7 of 33 went back to the older targets. At 5 seconds, or with the fan change first, none of 39 did |
+| Dry, in rooms at 62 to 65 °F | 22 of 22 went back to the mode before it within two minutes: Heat/Cool, Cool, Fan only or off |
+
+The fork was then tested through Home Assistant on the same units, with a second
+cloud session reading each one.
+
+| Fork version | Ended right | Thermostat showed something nobody asked for |
+| --- | --- | --- |
+| Waits, and checks targets | 83 of 87, 2 of them after a repeat | 113 of 153, both rows together (3 could not be judged) |
+| 1.6.0, also checks off and mode changes | 69 of 69, some after a repeat | See above |
+| Next build, also keeps changes shown | 59 of 66, 2 of them after a repeat | 3 of 66 |
+| Same, with two of the causes fixed | 39 of 39, 1 of them after a repeat | 0 of 39, but 3 changes from the app showed late |
+| All rules but the wait after a turn-on | 41 of 51, 2 of them after a repeat | Not counted: 9 of the 10 others were Dry or Cool picked in the app |
+| The same with that wait, tested on turn-ons | 42 of 42, 1 of them after a repeat | 1 of 42, for a tenth of a second |
+| With the fixes from reviews | 53 of 54, 4 of them after a repeat | 0 of 54 |
+| Also leaves an unseen off alone | 59 of 60, 3 of them after a repeat | 1 of 60, for under a tenth of a second |
+| Also reads the unit before a command that waited | 59 of 60, 5 of them after a repeat | 0 of 60 |
+
+- Four of the 7 failures in the third row were app changes made 20 to 40 seconds
+  after one from Home Assistant. Nothing in the record separates those two.
+- The 3 late ones were units turned off in the app within about a second of
+  being turned on from Home Assistant. They stayed off, but showed as on until
+  the check three minutes later.
+- The 10 in the fifth row: Dry didn't stay on (3). Cool picked in the app stayed on, but a
+  single target from Home Assistant was refused because it still showed Heat/Cool (4), or
+  the test wrongly expected Heat/Cool to win (2). One was the failure that the wait after a
+  turn-on fixes: a range was refused, and the unit fell back to Cool and stayed there.
+- The one in the seventh row was a range lost to a fan change, repeated and
+  lost again. The trial ended before the second repeat. The one in the eighth row was Cool
+  picked in the app, which stayed on. The test wrongly expected Heat/Cool. In the last row, the
+  test stopped watching 25 seconds before the unit came back to the right targets by itself.
+- An off made in the app just before a command went out was undone in 2 of 6 tries, on a
+  test build that made commands wait as they do for a rate limit. The cloud's
+  copy of the command hid the off, and when the cloud took the copy back, that looked like a
+  dropped turn-on. An off now counts as one only if the unit was already off. With that, 16 of 17
+  held. In the other, the command went out before anything showed the off. Since then a
+  command that waited reads the unit once more before it goes out. With that, 24 of 24 offs held, made 1, 3
+  or 5 seconds before the command was due. In one of them a late report hid the off from that read too. The unit didn't take
+  the command, but showed as Heat/Cool for two and a half minutes.
+- After a repeat, the older targets can come back once more. In 3 of 7 they did, 10 to 25 seconds after it,
+  and the right ones were back 85 to 100 seconds after it with nothing more sent.
+- The repeat after a turn-on the cloud really dropped has only run in tests that replay the
+  recorded failure.
+
+- A read right after a command returns that command, not the unit's answer. An off
+  or a turn-on moves `updatedAt` to the moment the cloud took it, and other changes
+  leave it alone. Only a later `updatedAt` is a report from the adapter.
+- A late report also has a new `updatedAt`. It looks the same as a manual change,
+  so accepting the newest report cannot catch it.
+- Pushes missed some of these reports. The waits and checks use reads only.
+- The likely cause is that the adapter applies a Heat/Cool command a second time,
+  up to about 100 seconds later. That fits the measurements but is not confirmed.
+- The code in this repository was tested only with simulated and recorded reports.
+  The live runs used the same rules in the fork, on three units in one house, with
+  resends on. The resend option and its default (off), the rule that a range set
+  elsewhere drops one that waits, and actions that wait for the cloud to accept
+  their targets were tested on the simulated cloud only.
+
 ## Recording physical checks
 
 Use one row per observation. Omit unavailable fields. Do not send commands

@@ -495,7 +495,7 @@ class KumoCloudClimate(KumoCloudEntity, ClimateEntity):
 
                 # Include current setpoints to maintain them
                 adapter = self.device.zone_data.get("adapter", {})
-                device_data = self.device.control_data
+                device_data = self.device.command_data
 
                 sp_cool = device_data.get("spCool", adapter.get("spCool"))
                 sp_heat = device_data.get("spHeat", adapter.get("spHeat"))
@@ -515,7 +515,7 @@ class KumoCloudClimate(KumoCloudEntity, ClimateEntity):
         mode = kwargs.get(ATTR_HVAC_MODE, self.hvac_mode)
         if mode not in self.hvac_modes:
             raise ServiceValidationError(f"Unsupported HVAC mode: {mode}")
-        state = self.device.control_data
+        state = self.device.command_data
         commands: dict[str, Any] = {}
         low = kwargs.get(ATTR_TARGET_TEMP_LOW)
         high = kwargs.get(ATTR_TARGET_TEMP_HIGH)
@@ -580,11 +580,15 @@ class KumoCloudClimate(KumoCloudEntity, ClimateEntity):
         the device is currently OFF).
         """
         adapter = self.device.zone_data.get("adapter", {})
-        device_data = self.device.control_data
+        device_data = self.device.command_data
 
         last = recall_last_hvac_mode(self.hass, self._attr_unique_id, self.hvac_modes)
         if last is not None:
             operation_mode = HVAC_TO_KUMO_MODE.get(last, OPERATION_MODE_COOL)
+        elif self.device.meant_off and self.hvac_mode == HVACMode.OFF:
+            # Turned off from heat/cool moments ago. A unit running since then
+            # reports the stage it had, not a mode someone chose.
+            operation_mode = OPERATION_MODE_AUTO
         else:
             operation_mode = device_data.get(
                 "operationMode", adapter.get("operationMode", OPERATION_MODE_COOL)

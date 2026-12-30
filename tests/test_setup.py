@@ -199,3 +199,24 @@ class SetupTests(HATestCase):
             self.entry.options = {"sensors_only": True}
             await listener(self.hass, self.entry)
             reload.assert_awaited_once_with("example")
+
+    async def test_resends_are_off_by_default(self):
+        self.session.get.return_value = http.Response()
+        await self.setup_entry()
+        self.assertIs(self.coordinator.resend_undone, False)
+
+    async def test_the_resend_option_applies_without_a_reload(self):
+        """A reload would fail the calls that wait for their setpoints to go out."""
+        self.session.get.return_value = http.Response()
+        self.entry.options = {"resend_undone": True}
+        await self.setup_entry()
+        self.assertIs(self.coordinator.resend_undone, True)
+        listener = self.entry.add_update_listener.call_args.args[0]
+        with patch.object(self.hass.config_entries, "async_reload", new=AsyncMock()) as reload:
+            self.entry.options = {"resend_undone": False}
+            await listener(self.hass, self.entry)
+            self.assertIs(self.coordinator.resend_undone, False)
+            self.entry.options = {"resend_undone": True}
+            await listener(self.hass, self.entry)
+            self.assertIs(self.coordinator.resend_undone, True)
+            reload.assert_not_called()

@@ -13,6 +13,7 @@ from .api import KumoCloudAPI, KumoCloudAuthError, KumoCloudConnectionError
 from .const import (
     CONF_ACCESS_TOKEN,
     CONF_REFRESH_TOKEN,
+    CONF_RESEND_UNDONE,
     CONF_SENSORS_ONLY,
     CONF_SITE_ID,
 )
@@ -77,6 +78,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: KumoCloudConfigEntry) ->
         hass, api, entry.data[CONF_SITE_ID], config_entry=entry
     )
     coordinator.sensors_only = entry.options.get(CONF_SENSORS_ONLY, False)
+    coordinator.resend_undone = entry.options.get(CONF_RESEND_UNDONE, False)
     await coordinator.async_config_entry_first_refresh()
 
     entry.runtime_data = coordinator
@@ -99,6 +101,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: KumoCloudConfigEntry) -
 
 
 async def _options_changed(hass: HomeAssistant, entry: KumoCloudConfigEntry) -> None:
-    """Token rotations also trigger listeners. Reload only for a mode change."""
+    """Token rotations also trigger listeners. Reload only for a mode change.
+
+    The resend option applies at once: a reload would fail calls that wait for their
+    setpoints to go out.
+    """
+    entry.runtime_data.resend_undone = entry.options.get(CONF_RESEND_UNDONE, False)
     if entry.options.get(CONF_SENSORS_ONLY, False) != entry.runtime_data.sensors_only:
         await hass.config_entries.async_reload(entry.entry_id)

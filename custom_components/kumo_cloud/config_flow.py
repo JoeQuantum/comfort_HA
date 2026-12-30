@@ -20,6 +20,7 @@ from .api import KumoCloudAPI, KumoCloudAuthError, KumoCloudConnectionError
 from .const import (
     CONF_ACCESS_TOKEN,
     CONF_REFRESH_TOKEN,
+    CONF_RESEND_UNDONE,
     CONF_SENSORS_ONLY,
     CONF_SITE_ID,
     DOMAIN,
@@ -243,7 +244,7 @@ class KumoCloudConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class KumoOptionsFlow(OptionsFlow):
-    """Reload only for options, never for token updates."""
+    """Reload only for sensors only, never for token updates. Resends apply live."""
 
     async def async_step_init(self, user_input=None) -> ConfigFlowResult:
         options = self.config_entry.options
@@ -254,6 +255,9 @@ class KumoOptionsFlow(OptionsFlow):
             data_schema=vol.Schema({
                 vol.Required(
                     CONF_SENSORS_ONLY, default=options.get(CONF_SENSORS_ONLY, False)
+                ): bool,
+                vol.Required(
+                    CONF_RESEND_UNDONE, default=options.get(CONF_RESEND_UNDONE, False)
                 ): bool,
             }),
         )

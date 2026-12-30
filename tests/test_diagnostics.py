@@ -195,6 +195,15 @@ class DiagnosticsTests(IntegrationTestCase):
         self.assertEqual(obs["unavailable_reason"], "device_refresh_failed_or_empty")
         self.assertNotIn("unit-a", json.dumps(result))
 
+    async def test_the_options_in_effect_are_listed(self):
+        entry = SimpleNamespace(runtime_data=self.coordinator, as_dict=dict)
+        result = await async_get_config_entry_diagnostics(self.hass, entry)
+        self.assertIs(result["sensors_only"], False)
+        self.assertIs(result["resend_undone"], False)
+        self.coordinator.resend_undone = True
+        result = await async_get_config_entry_diagnostics(self.hass, entry)
+        self.assertIs(result["resend_undone"], True)
+
     async def test_logs_omit_identifiers_and_untrusted_failure_text(self):
         from custom_components.kumo_cloud.api import KumoCloudConnectionError
 
