@@ -29,21 +29,17 @@ here to avoid duplicate controls.
 
 ## Install
 
-[Open Mitsubishi Comfort in Marketplace](https://my.home-assistant.io/redirect/marketplace_repository/?owner=JoeQuantum&repository=comfort_HA&category=integration)
-or use the repository URL below.
+1. In **Settings → Marketplace** or **HACS**, search for **Mitsubishi Comfort**.
+2. Select the listing by **JoeQuantum** and choose **Install** in Marketplace
+   or **Download** in HACS.
+3. Restart Home Assistant, then [set up a site](#set-up-a-site).
 
-```text
-https://github.com/JoeQuantum/comfort_HA
-```
+You can also [open Mitsubishi Comfort directly in Marketplace](https://my.home-assistant.io/redirect/marketplace_repository/?owner=JoeQuantum&repository=comfort_HA&category=integration).
 
-- **Marketplace** — Go to **Settings → Marketplace → Add from link**, paste the URL
-  and install **Mitsubishi Comfort** by **JoeQuantum**.
-- **HACS** — Under **⋮ → Custom repositories**, add the URL as an **Integration**,
-  then download **Mitsubishi Comfort** and restart Home Assistant.
-- **Manual** — Extract
-  [kumo_cloud.zip](https://github.com/JoeQuantum/comfort_HA/releases/latest/download/kumo_cloud.zip)
-  into `config/custom_components/` and restart Home Assistant. The manifest
-  belongs at `config/custom_components/kumo_cloud/manifest.json`.
+**Manual installation** — Extract
+[kumo_cloud.zip](https://github.com/JoeQuantum/comfort_HA/releases/latest/download/kumo_cloud.zip)
+into `config/custom_components/` and restart Home Assistant. The manifest
+belongs at `config/custom_components/kumo_cloud/manifest.json`.
 
 ## Set up a site
 
