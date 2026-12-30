@@ -58,6 +58,27 @@
 A command that timed out is still never sent again. See the
 [measurements](https://github.com/smack000/comfort_HA/blob/main/docs/cloud-behavior.md) behind these rules.
 
+## [1.5.4] - 2026-12-29
+
+### Licensing
+
+- Added the missing MIT copyright notices for ENUMC and Doug Larrick.
+- Included the full MIT license in the integration folder so it ships with
+  HACS installations and manual ZIP downloads.
+
+This release leaves integration behavior and settings unchanged.
+
+## [1.5.3] - 2026-12-29
+
+### Fixed
+
+- Setup and reauthentication now explicitly tell Home Assistant to mask the
+  password, including when the selected site is missing and you need to retry.
+- Unexpected sign-in errors now log only the error type and which step failed
+  so that exception messages cannot reveal credentials.
+
+Existing installations can upgrade without signing in again.
+
 ## [1.5.2] - 2026-12-22
 
 ### Added
