@@ -147,6 +147,30 @@ class ConfigFlowTests(HATestCase):
             result = await options.async_step_init({"sensors_only": False})
             self.assertFalse(result["data"]["sensors_only"])
 
+    async def test_resends_are_an_option_off_by_default(self):
+        from unittest.mock import PropertyMock
+
+        entry = SimpleNamespace(options={})
+        options = self.flow.async_get_options_flow(entry)
+        options.hass = self.hass
+        options.handler = "example"
+        options.flow_id = "options"
+        with patch.object(
+            type(options), "config_entry", new_callable=PropertyMock, return_value=entry
+        ):
+            form = await options.async_step_init()
+            self.assertIs(form["data_schema"]({})["resend_undone"], False)
+            result = await options.async_step_init(
+                {"sensors_only": False, "resend_undone": True}
+            )
+        self.assertIs(result["data"]["resend_undone"], True)
+        entry.options = result["data"]
+        with patch.object(
+            type(options), "config_entry", new_callable=PropertyMock, return_value=entry
+        ):
+            form = await options.async_step_init()
+        self.assertIs(form["data_schema"]({})["resend_undone"], True)
+
     async def test_renamed_site_already_owned_by_legacy_entry(self):
         old = SimpleNamespace(
             data={"site_id": "site-a"}, unique_id=self.user["username"]

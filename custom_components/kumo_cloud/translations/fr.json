@@ -30,7 +30,11 @@
     "step": {
       "init": {
         "data": {
-          "sensors_only": "Capteurs uniquement"
+          "sensors_only": "Capteurs uniquement",
+          "resend_undone": "Renvoyer une commande quand l’appareil l’annule"
+        },
+        "data_description": {
+          "resend_undone": "En chaud/froid, un appareil peut annuler une commande quelques minutes après l’avoir prise. L’intégration le relit toujours et le consigne. Avec cette option, elle renvoie aussi la commande, deux fois au plus, sauf si quelqu’un a modifié l’appareil entre-temps."
         },
         "description": "Réaffectez les automatisations du thermostat cloud avant de passer aux capteurs uniquement."
       }

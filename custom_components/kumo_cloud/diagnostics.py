@@ -120,6 +120,7 @@ async def async_get_config_entry_diagnostics(
             "versions": await hass.async_add_executor_job(_versions),
             "observations": {s: _observations(coordinator, s) for s in coordinator.devices},
             "sensors_only": coordinator.sensors_only,
+            "resend_undone": coordinator.resend_undone,
             "config_entry": entry.as_dict(),
             "zones": coordinator.zones,
             "devices": coordinator.devices,

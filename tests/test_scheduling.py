@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, patch
 from helpers import IntegrationTestCase, detail
 from homeassistant.components.climate import HVACMode
 
-from custom_components.kumo_cloud.api import KumoCloudConnectionError
+from custom_components.kumo_cloud.api import CommandSuperseded, KumoCloudConnectionError
 from custom_components.kumo_cloud.coordinator import KumoCloudDevice
 
 
@@ -17,7 +17,11 @@ class SchedulingTests(IntegrationTestCase):
         self.release = asyncio.Event()
         self.sent = []
 
-        async def submit(serial, values, _still_wanted=None):
+        async def submit(serial, values, still_wanted, started):
+            # As the API does: the gate right before the attempt, which then starts.
+            if not await still_wanted():
+                raise CommandSuperseded("No longer wanted")
+            started()
             self.sent.append((serial, values))
             if len(self.sent) == 1:
                 self.entered.set()

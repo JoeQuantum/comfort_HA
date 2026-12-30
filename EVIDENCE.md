@@ -171,7 +171,10 @@ cloud session reading each one.
 - The likely cause is that the adapter applies a Heat/Cool command a second time,
   up to about 100 seconds later. That fits the measurements but is not confirmed.
 - The code in this repository was tested only with simulated and recorded reports.
-  The live runs used the same rules in the fork, on three units in one house.
+  The live runs used the same rules in the fork, on three units in one house, with
+  resends on. The resend option and its default (off), the rule that a range set
+  elsewhere drops one that waits, and actions that wait for the cloud to accept
+  their targets were tested on the simulated cloud only.
 
 ## Recording physical checks
 

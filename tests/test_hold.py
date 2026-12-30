@@ -186,6 +186,8 @@ class ClockTests(unittest.TestCase):
 
 
 class HoldTests(VirtualCloudCase):
+    resend_undone = True  # These cases test repairs; the default is off.
+
     async def pair(self, second=Y, **unit):
         """X, then a second command 10 s later. Returns that one's call."""
         await self.start_unit(**unit)
@@ -196,15 +198,20 @@ class HoldTests(VirtualCloudCase):
         self.assertIsNone(first.exception())
         return await self.send(second)
 
-    async def test_a_different_second_command_waits_and_its_call_returns(self):
+    async def test_a_different_second_command_waits_and_so_does_its_call(self):
+        """It shows at once. The call returns when the cloud takes it."""
         call = await self.pair()
-        self.assertTrue(call.done())
-        self.assertIsNone(call.exception())
+        self.assertFalse(call.done())
         self.assertEqual(self.sent, [X])
         self.assertEqual(self.shown, (15.5, 26.5))
         self.assertEqual(self.coordinator.cached_commands, {})
         await self.run_for(60)
         self.assertEqual(self.sent, [X])
+        self.assertFalse(call.done())
+        await self.run_for(60)
+        self.assertEqual(self.sent, [X, Y])
+        self.assertTrue(call.done())
+        self.assertIsNone(call.exception())
 
     async def test_it_goes_out_right_after_the_confirming_report(self):
         await self.pair()
@@ -259,10 +266,14 @@ class HoldTests(VirtualCloudCase):
 
     async def test_a_slider_drag_sends_the_first_and_the_last(self):
         await self.start_unit()
-        calls = [await self.send(X), await self.send(Z), await self.send(Y)]
+        first, between, last = [await self.send(X), await self.send(Z), await self.send(Y)]
         await self.run_for(130)
-        self.assertTrue(all(c.done() and not c.exception() for c in calls))
         self.assertEqual(self.sent, [X, Y])
+        self.assertTrue(first.done() and last.done())
+        self.assertIsNone(first.exception())
+        self.assertIsNone(last.exception())
+        # Never sent: Y replaced it while it waited.
+        self.assertIsInstance(between.exception(), ServiceValidationError)
 
     async def test_back_to_the_values_sent_needs_no_wait(self):
         await self.pair()
@@ -335,13 +346,16 @@ class HoldTests(VirtualCloudCase):
         await self.send({"operationMode": "auto", **X})
         await self.run_for(6)
         call = await self.send({"operationMode": "auto", **Y})
-        self.assertTrue(call.done())
+        self.assertFalse(call.done())
         self.assertEqual(self.guard.waiting, Y)
         again = await self.send({"operationMode": "auto"})
-        self.assertTrue(again.done())
+        self.assertFalse(again.done())
         self.report(30, 17, 25)
         await self.run_for(40)
         self.assertEqual(self.sent, [{"operationMode": "auto", **X}, Y])
+        # Both went out with that request: the mode they named is the one it is in.
+        self.assertIsNone(call.exception())
+        self.assertIsNone(again.exception())
 
     async def test_a_fan_command_goes_past_and_restarts_the_wait_once(self):
         await self.pair()
@@ -573,7 +587,7 @@ class HoldTests(VirtualCloudCase):
             self.entity.async_set_temperature(target_temp_low=60, target_temp_high=80)
         )
         await self.run_for(0.2)
-        self.assertTrue(waiting.done())
+        self.assertFalse(waiting.done())  # Until the cloud takes it.
         self.assertEqual(self.entity.target_temperature_low, 60)
         self.assertEqual(self.entity.target_temperature_high, 80)
         self.assertEqual(len(self.posts), 1)
@@ -583,6 +597,7 @@ class HoldTests(VirtualCloudCase):
         self.assertEqual(self.entity.hvac_mode, HVACMode.OFF)
         await self.run_for(2)
         await off
+        await waiting  # It went out with the off.
 
     async def test_diagnostics_describe_the_wait(self):
         await self.pair()
@@ -600,6 +615,8 @@ class RecordedPairTests(VirtualCloudCase):
     Each pair has the setpoints before, X, Y and the reports between them as
     [seconds after X, heat, cool, mode, realValues].
     """
+
+    resend_undone = True  # These cases test repairs; the default is off.
 
     step = 0.5
 
@@ -632,11 +649,14 @@ class RecordedPairTests(VirtualCloudCase):
             self.report(round(sent + at, 1), heat, cool, mode, realValues=real)
         await self.run_for(9.6)
         call = await self.send(pair["y"], preserve=())
-        self.assertIsNone(call.exception())
+        self.assertFalse(call.done() and call.exception())  # Held, or sent.
         gap = pair["gap"]
         await self.run_for(min(gap, 125) + 8 - 10)
         target = (pair["x"]["spHeat"], pair["x"]["spCool"])
         out = [at - sent for at, _ in self.posts[1:]]
+        if out:  # The call returned when the cloud took it.
+            self.assertTrue(call.done())
+            self.assertIsNone(call.exception())
         if pair["arm"] == "ctl20":
             # Sent after 20 s regardless. The rule would still be waiting.
             self.assertTrue(not out or out[0] > gap, out)
@@ -658,6 +678,8 @@ class RecordedPairTests(VirtualCloudCase):
 
 class QueueOrderTests(VirtualCloudCase):
     """Setpoints that must wait, called while others are still in the queue."""
+
+    resend_undone = True  # These cases test repairs; the default is off.
 
     async def test_a_newer_range_is_not_lost_behind_the_last_one_repeated(self):
         await self.start_unit()

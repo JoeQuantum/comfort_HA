@@ -114,6 +114,9 @@ class Hold:
     older: dict[str, list[float]] = field(default_factory=dict)
     # A read failed: no more reads, the cap decides.
     read_failed: bool = False
+    # Setpoints the unit was judged to have undone while resends are off: from then
+    # on they show as reported (`overlay`). Display only: the release is unchanged.
+    unshown: set[str] = field(default_factory=set)
 
     def feed(
         self,
@@ -228,6 +231,8 @@ class Hold:
         if commanded_mode(record) != "auto":
             return
         for key, target in self.target.items():
+            if key in self.unshown:
+                continue
             value = record.get(key)
             known = [v for v, until in self.stale.get(key, []) if now < until]
             if older and now < self.sent + STALE_FOR:

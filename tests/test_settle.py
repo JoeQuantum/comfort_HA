@@ -281,6 +281,8 @@ class TurnOnTests(unittest.TestCase):
 
 
 class SettleTests(VirtualCloudCase):
+    resend_undone = True  # These cases test repairs; the default is off.
+
     async def lost_pair(self):
         """Y confirmed at first, then the unit goes back to X and stays there."""
         await self.start_unit()
@@ -484,6 +486,8 @@ class SettleTests(VirtualCloudCase):
 
 
 class ModeCheckTests(VirtualCloudCase):
+    resend_undone = True  # These cases test repairs; the default is off.
+
     async def off_after(self, seconds=25):
         """17.5/24 sent, 16.5/25 waiting, then off."""
         await self.start_unit(15.5, 26.5)
@@ -660,6 +664,8 @@ class ModeCheckTests(VirtualCloudCase):
 
 class ReturnTests(VirtualCloudCase):
     """Heat/cool sent to a unit that is off or in another mode."""
+
+    resend_undone = True  # These cases test repairs; the default is off.
 
     async def turned_on(self):
         """Off, then on again. Recorded 2026-12-22: the unit said heat/cool at once,
@@ -861,12 +867,13 @@ class ReturnTests(VirtualCloudCase):
             self.entity.async_set_temperature(target_temp_low=62, target_temp_high=77)
         )
         await self.run_for(3)
-        await call
+        self.assertFalse(call.done())
         self.assertEqual(len(self.posts), 2)  # They wait, like in heat/cool.
         await self.run_for(125)
         self.assertEqual(
             self.sent[2:], [{"operationMode": "auto", "spHeat": 16.5, "spCool": 25}]
         )
+        await call  # With that request.
 
     async def targets(self):
         """A call from the thermostat card, and the error it ended with."""
@@ -1387,12 +1394,17 @@ class ReturnTests(VirtualCloudCase):
         await self.dropped()
         await self.run_for(10)
         await self.seen()
-        self.assertIsNone(await self.targets())
+        call = asyncio.ensure_future(
+            self.entity.async_set_temperature(target_temp_low=62, target_temp_high=77)
+        )
+        await self.run_for(3)
+        self.assertFalse(call.done())  # Held.
         self.report(self.t + 30, 17, 22, mode="cool")
         with self.assertLogs(LOG, "WARNING"):
             await self.watch(300)
         self.assertEqual(len(self.posts), 2)
         self.assertEqual(self.view, (HVACMode.COOL, 17, 22))
+        self.assertIsInstance(call.exception(), ServiceValidationError)
 
     async def test_an_off_while_the_request_waits_stops_the_added_mode(self):
         """The request can wait for a cooldown or a new token."""
@@ -1708,13 +1720,14 @@ class ReturnTests(VirtualCloudCase):
         sent = await self.off_after_the_turn_on(**how)
         call = await self.send(wanted)
         await self.run_for(2)
-        self.assertIsNone(call.exception())
+        self.assertFalse(call.done())  # It waits, and so does its call.
         self.assertEqual(len(self.posts), 2)
         self.assertEqual(self.shown, tuple(wanted.values()))
         self.report(sent + 6.5, 17, 24.5)
         self.report(sent + 30, 17, 24.5)
         await self.run_for(40)
         self.assertEqual(self.sent[2:], [wanted])
+        self.assertIsNone(call.exception())
 
     async def test_targets_wait_for_a_unit_that_still_reports_off(self):
         await self.targets_after_the_turn_on(Y)
@@ -2164,14 +2177,15 @@ class ReturnTests(VirtualCloudCase):
         await self.run_for(15)
         self.assertTrue(self.coordinator.command_queues["unit-a"].worker)
 
-    async def test_a_newer_target_in_the_app_stops_a_repeat_that_still_waits(self):
+    async def test_a_newer_target_in_the_app_is_left_out_of_a_repeat_that_waits(self):
+        """The repeat is judged again at once on what the unit has: heat goes alone."""
         await self.waiting_repeat()
         self.coordinator.apply_push_update(
             "unit-a", {"spCool": 27, "updatedAt": stamp(self.t)}
         )
         self.send_gate.set()
         await self.run_for(5)
-        self.assertEqual(self.sent, [X])
+        self.assertEqual(self.sent, [X, {"spHeat": 17.0}])
 
     async def test_a_repeat_no_longer_called_for_is_not_sent(self):
         for name, values in (
@@ -2190,10 +2204,12 @@ class ReturnTests(VirtualCloudCase):
                 await self.run_for(5)
                 self.send_gate = None
                 self.assertEqual(self.sent, [X])
-                self.assertIsNotNone(self.guard._timer)  # Judged again.
+                # The repeat's own read shows why: judged at once, and over.
+                self.assertIsNone(self.guard.check)
+                self.assertIsNone(self.guard._timer)
 
     async def test_a_repeat_of_targets_never_takes_heat_cool_along(self):
-        """That is for targets someone asked for. A repeat is judged again later."""
+        """That is for targets someone asked for. A repeat is judged again instead."""
         await self.waiting_repeat()
         self.coordinator.apply_push_update(
             "unit-a", {"spCool": 27, "updatedAt": stamp(self.t)}
@@ -2201,7 +2217,7 @@ class ReturnTests(VirtualCloudCase):
         self.guard.fell_out = lambda: True
         self.send_gate.set()
         await self.run_for(5)
-        self.assertEqual(self.sent, [X])
+        self.assertEqual(self.sent, [X, {"spHeat": 17.0}])  # No mode with it.
 
     async def test_a_fan_call_does_not_share_the_fate_of_a_repeat(self):
         await self.start_unit()
@@ -2265,10 +2281,11 @@ class ReturnTests(VirtualCloudCase):
         sent = await self.turned_on()
         await self.run_for(5)
         call = await self.send(X)
-        self.assertTrue(call.done() and not call.exception())
+        self.assertFalse(call.done())  # Held.
         self.report(sent + 10, 17, 24.5, mode="cool")
         self.assertEqual(await self.watch(120), [(HVACMode.HEAT_COOL, 17, 25)])
         self.assertEqual(self.sent[2:], [{**X, "operationMode": "auto"}])
+        self.assertTrue(call.done() and not call.exception())
 
     async def test_the_clouds_copy_is_not_taken_from_a_push(self):
         await self.dropped()
@@ -2287,6 +2304,8 @@ class DroppedModeTests(VirtualCloudCase):
     Modeled on the turn-on recorded 2026-12-22. The cloud kept it for 150 seconds and
     then took it back, with updatedAt still the one of its copy.
     """
+
+    resend_undone = True  # These cases test repairs; the default is off.
 
     async def start_in(self, mode):
         self.t, self.reports, self.posts = 0.0, [], []
@@ -2374,6 +2393,20 @@ class DroppedModeTests(VirtualCloudCase):
         self.assertEqual(await self.watch(175), [(HVACMode.HEAT_COOL, 17, 25)])
         await self.run_for(15)
         self.assertEqual(self.sent, [{"operationMode": "auto", **X}] * 2)
+
+    async def test_heat_cool_dropped_with_targets_set_elsewhere_goes_again_alone(self):
+        """The targets the unit has now are someone's: heat/cool goes again without
+        any, and must fit them."""
+        await self.start_in("cool")
+        updated = self.coordinator.devices["unit-a"]["updatedAt"]
+        back = self.t + 150.1
+        await self.drop("cool", {"operationMode": "auto", **X}, after=None)
+        self.report(back, 19, 23, mode="cool", updatedAt=updated)
+        await self.watch(175)
+        await self.run_for(15)
+        self.assertEqual(
+            self.sent, [{"operationMode": "auto", **X}, {"operationMode": "auto"}]
+        )
 
     async def test_a_command_the_cloud_still_holds_is_read_after_it_gave_up(self):
         """An off 100 seconds after a range is first read after 30 seconds."""
@@ -2493,6 +2526,8 @@ class DroppedModeTests(VirtualCloudCase):
 
 class ReplacedInTheAppTests(VirtualCloudCase):
     """The app changed a target, and a Home Assistant change replaced it."""
+
+    resend_undone = True  # These cases test repairs; the default is off.
 
     async def from_the_app(self, cool):
         await self.start_unit(17, 22)

@@ -284,9 +284,8 @@ class UnitCheck:
         if mode != "auto":
             # Someone changed the mode; setpoints mean something else now.
             return Verdict(END)
-        real = record.get("realValues")
-        if record.get("operationMode") not in AUTO_STAGES or (
-            isinstance(real, dict) and any(key in real for key in self.target)
+        if record.get("operationMode") not in AUTO_STAGES or self._pending_setpoint(
+            record
         ):
             # A command's echo ("auto"), or a setpoint the unit has not taken
             # yet: what is shown is a command, not what the unit holds.
@@ -318,10 +317,7 @@ class UnitCheck:
         self, record: dict[str, Any], mode: str | None, dropped: bool = False
     ) -> Verdict:
         """Judge a read after a mode command: did the unit undo it, or not take it?"""
-        real = record.get("realValues")
-        if self._pending(record) or (
-            isinstance(real, dict) and any(key in real for key in self.target)
-        ):
+        if self._pending(record) or self._pending_setpoint(record):
             return Verdict(WAIT, copy=self._pending(record))
         held = {key: record[key] for key in self.target if _number(record.get(key))}
         verdict = Verdict(OK, mode=self.wanted)
@@ -384,6 +380,16 @@ class UnitCheck:
         """Whether a read shows a mode the unit has not taken yet."""
         real = record.get("realValues")
         return isinstance(real, dict) and ("operationMode" in real or "power" in real)
+
+    @staticmethod
+    def _pending_setpoint(record: dict[str, Any]) -> bool:
+        """Whether a read shows a setpoint the unit has not taken yet, either one.
+
+        Also one the check does not follow: it is a newer command, and a repair must
+        fit what the unit is about to have.
+        """
+        real = record.get("realValues")
+        return isinstance(real, dict) and any(key in real for key in SETPOINTS)
 
     def _runs(self, record: dict[str, Any], updated_at: datetime | None) -> bool:
         """Whether the unit itself reported running since the mode command."""
@@ -453,22 +459,32 @@ class UnitCheck:
         self.took, self.reads_from, self.known_off = None, now, False
 
     def watch_copy(
-        self, record: dict[str, Any], updated_at: datetime | None, started: datetime
+        self,
+        record: dict[str, Any],
+        updated_at: datetime | None,
+        started: datetime,
+        going_out: str | None = None,
     ) -> bool:
         """Note the cloud's own copy of the mode command: the mode sent, with the mode
         the unit still has in realValues. Only from a read: a push never says what the
-        unit has not taken yet. `started`: when that read did.
-        Returns whether the read shows a newer mode from elsewhere instead."""
+        unit has not taken yet. `started`: when that read did; one that started before
+        the mode went out says nothing. `going_out`: the mode of a request from here
+        whose HTTP attempt went out and is not decided yet.
+
+        Returns whether the read shows a newer mode from elsewhere instead. That ends
+        the check, whatever it follows and also once the mode was confirmed: the unit
+        is not judged against it any more, and nothing of it is sent again. The mode
+        going out from here is not someone else's."""
         if self.wanted is None or updated_at is None:
             return False
         if self.reads_from is not None and started <= self.reads_from:
             return False
-        others = (self.wanted, *AUTO_STAGES, None)
+        others = (self.wanted, going_out, *AUTO_STAGES, None)
         if self._pending(record) and record.get("operationMode") not in others:
             # Another mode on its way to the unit is someone's newer command, also on
             # setpoints that would make it look like the unit's own doing.
-            was, self.back = self.back, False
-            return was
+            self.back = False
+            return True
         if self.confirmed:
             return False
         if self._pending(record):
@@ -520,11 +536,10 @@ class UnitCheck:
         again later."""
         if record.get("connected") is False:
             return False
-        real = record.get("realValues")
-        if self._pending(record) or (
-            isinstance(real, dict) and any(key in real for key in payload)
-        ):
-            return False  # A newer command, made elsewhere, is on its way to the unit.
+        if self._pending(record) or self._pending_setpoint(record):
+            # A newer command, made elsewhere, is on its way to the unit: also one
+            # for the target the repair leaves alone, which it must fit.
+            return False
         held = {key: record.get(key) for key in SETPOINTS if key in payload}
         old = [key for key, value in held.items() if self.is_stale(key, value)]
         if any(

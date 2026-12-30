@@ -17,6 +17,15 @@ from custom_components.kumo_cloud.api import (
 )
 
 
+async def wanted():
+    """A command's gate that always lets it go."""
+    return True
+
+
+def started():
+    """What a command's sender is told when an attempt starts: nothing here."""
+
+
 class Response:
     def __init__(self, status=200, body=None, retry=None):
         self.status = status
@@ -174,7 +183,7 @@ class APIAuthTests(HATestCase):
             Response(body={"success": True}),
         ]
         self.assertEqual(
-            await self.api.send_command("unit-a", {"spHeat": 20}), {"success": True}
+            await self.api.send_command("unit-a", {"spHeat": 20}, wanted, started), {"success": True}
         )
         self.assertEqual(self.session.post.call_count, 3)
         self.persist.assert_called_once()
@@ -236,13 +245,16 @@ class APIAuthTests(HATestCase):
         self.session.post.return_value = Response(429, retry="0")
         wanted = AsyncMock(side_effect=[True, False])
         with self.assertRaises(CommandSuperseded):
-            await self.api.send_command("unit-a", {"operationMode": "auto"}, wanted)
+            await self.api.send_command("unit-a", {"operationMode": "auto"}, wanted, started)
         self.session.post.assert_called_once()
 
     async def throttled_reads(self, answers):
-        """Send a command whose own read runs into the limit, and count the asks."""
+        """Send a command whose own read runs into the limit, and count the asks.
+
+        `self.starts` gets the number of POSTs made each time the API says that an
+        attempt starts."""
         self.session.post.return_value = Response(body={})
-        asked = []
+        asked, self.starts = [], []
 
         async def wanted():
             asked.append(None)
@@ -257,7 +269,12 @@ class APIAuthTests(HATestCase):
 
         with patch("custom_components.kumo_cloud.api.asyncio.sleep", pause):
             try:
-                await self.api.send_command("unit-a", {"operationMode": "auto"}, wanted)
+                await self.api.send_command(
+                    "unit-a",
+                    {"operationMode": "auto"},
+                    wanted,
+                    lambda: self.starts.append(self.session.post.call_count),
+                )
             finally:
                 self.asked = len(asked)
 
@@ -265,22 +282,26 @@ class APIAuthTests(HATestCase):
         await self.throttled_reads((2, 9))
         self.assertEqual(self.asked, 2)
         self.session.post.assert_called_once()
+        # Once, right before the POST: not when the first gate passed.
+        self.assertEqual(self.starts, [0])
 
     async def test_a_command_no_longer_wanted_after_that_cooldown_is_not_sent(self):
         with self.assertRaises(CommandSuperseded):
             await self.throttled_reads((2, 2))
         self.session.post.assert_not_called()
+        self.assertEqual(self.starts, [])
 
     async def test_a_command_gives_up_when_its_reads_stay_throttled(self):
         with self.assertRaises(KumoCloudConnectionError):
             await self.throttled_reads((9, 9))
         self.assertEqual(self.asked, 3)
         self.session.post.assert_not_called()
+        self.assertEqual(self.starts, [])
 
     async def test_command_timeout_is_not_replayed(self):
         self.session.post.side_effect = TimeoutError
         with self.assertRaises(KumoCloudConnectionError):
-            await self.api.send_command("unit-a", {"spHeat": 20})
+            await self.api.send_command("unit-a", {"spHeat": 20}, wanted, started)
         self.session.post.assert_called_once()
         self.persist.assert_not_called()
 
@@ -293,7 +314,7 @@ class APIAuthTests(HATestCase):
             with self.subTest(body=body):
                 self.session.post.return_value = Response(body=body)
                 with self.assertRaises(KumoCloudConnectionError):
-                    await self.api.send_command("unit-a", {"spHeat": 20})
+                    await self.api.send_command("unit-a", {"spHeat": 20}, wanted, started)
 
     async def test_invalid_token_pair_does_not_partially_rotate_or_persist(self):
         self.session.post.return_value = Response(body={"access": "new-access"})

@@ -277,6 +277,7 @@ class KumoCloudAPI:
         endpoint: str,
         data: dict[str, Any] | None = None,
         still_wanted: Callable[[], Awaitable[bool]] | None = None,
+        started: Callable[[], None] | None = None,
     ) -> dict[str, Any]:
         """Recover a rejected token once, for both polls and commands."""
         await self._ensure_token_valid()
@@ -284,7 +285,7 @@ class KumoCloudAPI:
             generation = self._token_generation
             try:
                 return await self._request_with_retries(
-                    method, endpoint, data, still_wanted
+                    method, endpoint, data, still_wanted, started
                 )
             except KumoCloudAuthError:
                 if attempt:
@@ -301,11 +302,14 @@ class KumoCloudAPI:
         endpoint: str,
         data: dict[str, Any] | None,
         still_wanted: Callable[[], Awaitable[bool]] | None = None,
+        started: Callable[[], None] | None = None,
     ) -> dict[str, Any]:
         """Retry reads and explicit throttling, never an ambiguous command timeout.
 
         still_wanted is asked right before each try, which can come after a cooldown.
-        It may read the unit.
+        It may read the unit, and that read can run into the limit again: then it is
+        asked again. `started` is called when an HTTP attempt does start, with nothing
+        awaited between it and the request.
         """
         url = f"{self.base_url}/{API_VERSION}{endpoint}"
         headers = {
@@ -326,19 +330,21 @@ class KumoCloudAPI:
             else:  # Its reads, or other requests, ran into the limit again each time.
                 raise RateLimited
             headers["Authorization"] = f"Bearer {self.access_token}"
-            started = time.time()
+            if started:
+                started()
+            sent_at = time.time()
             try:
                 async with asyncio.timeout(30):
                     if method.upper() == "GET":
                         async with self.session.get(url, headers=headers) as response:
-                            self.clock.note(response.headers, started)
+                            self.clock.note(response.headers, sent_at)
                             response.raise_for_status()
                             return await response.json()
                     elif method.upper() == "POST":
                         async with self.session.post(
                             url, headers=headers, json=data
                         ) as response:
-                            self.clock.note(response.headers, started)
+                            self.clock.note(response.headers, sent_at)
                             if response.status in (400, 422):
                                 try:
                                     body = await response.json()
@@ -439,12 +445,19 @@ class KumoCloudAPI:
         self,
         device_serial: str,
         commands: dict[str, Any],
-        still_wanted: Callable[[], Awaitable[bool]] | None = None,
+        still_wanted: Callable[[], Awaitable[bool]],
+        started: Callable[[], None],
     ) -> dict[str, Any]:
-        """Send command to device."""
+        """Send command to device.
+
+        Both are required. still_wanted is asked right before each HTTP attempt, after
+        any cooldown or token refresh, so that nothing goes out that is no longer
+        wanted. started is called when an attempt does go out, and only then: one
+        that was let through can still wait for a cooldown its read ran into.
+        """
         data = {"deviceSerial": device_serial, "commands": commands}
         response = await self._request(
-            "POST", "/devices/send-command", data, still_wanted
+            "POST", "/devices/send-command", data, still_wanted, started
         )
         if isinstance(response, dict) and (
             response.get("success") is False

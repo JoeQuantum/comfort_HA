@@ -16,6 +16,8 @@ HEAT_COOL, COOL, OFF = HVACMode.HEAT_COOL, HVACMode.COOL, HVACMode.OFF
 class CheckedTests(VirtualCloudCase):
     """While a check can still put it right."""
 
+    resend_undone = True  # These cases test repairs; the default is off.
+
     async def test_a_range_never_jumps_back_while_it_is_checked(self):
         await self.start_unit()
         await self.send(X)
@@ -182,6 +184,8 @@ class CheckedTests(VirtualCloudCase):
 class EchoTests(VirtualCloudCase):
     """The read a second after a send shows only what the cloud was sent."""
 
+    resend_undone = True  # These cases test repairs; the default is off.
+
     async def test_a_report_from_before_a_command_does_not_flip_it(self):
         for commands, key, shown in (
             ({"operationMode": "off"}, "power", 0),
@@ -303,6 +307,8 @@ class EchoTests(VirtualCloudCase):
 
 class CutOffTests(VirtualCloudCase):
     """After a request that may or may not have arrived."""
+
+    resend_undone = True  # These cases test repairs; the default is off.
 
     async def cut_off(self):
         """18/24 held, X taken, then Y timed out."""

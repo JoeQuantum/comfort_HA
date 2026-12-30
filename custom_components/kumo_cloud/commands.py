@@ -62,16 +62,23 @@ class CommandQueue:
         self,
         commands: dict[str, Any],
         preserve: set[str],
-        dispatch: Callable[[dict[str, Any], set[str]], Awaitable[None]],
-        hold: Callable[[dict[str, Any], set[str]], bool] = lambda *_: False,
+        dispatch: Callable[
+            [dict[str, Any], set[str], tuple[Request, ...]], Awaitable[None]
+        ],
+        hold: Callable[
+            [dict[str, Any], set[str], tuple[Request, ...]], bool
+        ] = lambda *_: False,
         heat_cool: bool = False,
         asked: float | None = None,
         was: str | None = None,
     ) -> None:
         """Send commands in order and return once they are accepted.
 
-        hold may take over setpoints that must go out later (heat_cool.py). An
-        empty request asks dispatch to send what was taken over.
+        dispatch gets the batch's requests too: it settles them as soon as the cloud
+        accepts the batch, before whatever it does after that. hold may take over
+        setpoints that must go out later (heat_cool.py), with their callers: those then
+        return when the cloud accepts them, or fail with them. An empty request asks
+        dispatch to send what was taken over.
         """
         result = asyncio.get_running_loop().create_future()
         explicit = {k: v for k, v in commands.items() if k not in preserve}
@@ -108,7 +115,11 @@ class CommandQueue:
         return batch
 
     def _hand_over(self, hold) -> None:
-        """Give setpoints that must wait to hold, and release their callers."""
+        """Give setpoints that must wait to hold, with their callers.
+
+        From then on hold owns those callers: it settles each one when the request
+        that carries its setpoints is decided. The worker never waits for them.
+        """
         ahead: list[Request] = []  # Setpoints before them that need not wait.
         for item in list(self.waiting):
             if item.result.done() or not item.explicit:
@@ -119,7 +130,7 @@ class CommandQueue:
                 merged.update(request.explicit)
                 preserve |= request.preserve
             try:
-                held = hold(merged, preserve - merged.keys())
+                held = hold(merged, preserve - merged.keys(), (*ahead, item))
             except Exception as err:  # noqa: BLE001 - forward to the caller
                 item.result.set_exception(err)
                 self.waiting.remove(item)
@@ -127,8 +138,6 @@ class CommandQueue:
             if held:
                 for request in (*ahead, item):
                     self.waiting.remove(request)
-                    if not request.result.done():  # A listener can cancel a call.
-                        request.result.set_result(None)
                 ahead = []
             elif item.explicit.keys() <= {"spHeat", "spCool"}:
                 ahead.append(item)
@@ -155,10 +164,10 @@ class CommandQueue:
                 named = [item for item in batch if "operationMode" in item.explicit]
                 self.mode = named[0] if named else None
                 try:
-                    await dispatch(explicit, preserve)
+                    await dispatch(explicit, preserve, tuple(batch))
                 except asyncio.CancelledError:
                     for request in batch:
-                        request.result.cancel()
+                        request.result.cancel()  # Not one already accepted.
                     raise
                 except Exception as err:  # noqa: BLE001 - forward errors to every caller
                     for request in batch:

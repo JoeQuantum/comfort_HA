@@ -25,6 +25,9 @@ def stamp(at):
 
 class VirtualCloudCase(IntegrationTestCase):
     step = 0.2  # Seconds that pass at a time.
+    # The option that sends a command again when the unit undid it. Off by default,
+    # as in the integration. A suite that tests those repairs sets it.
+    resend_undone = False
 
     async def asyncSetUp(self):
         self.t = 0.0
@@ -35,6 +38,7 @@ class VirtualCloudCase(IntegrationTestCase):
         self.send_errors = []
         self.send_gate = None
         await super().asyncSetUp()
+        self.coordinator.resend_undone = self.resend_undone
         loop = asyncio.get_running_loop()
         self.base = loop.time()
         loop.set_debug(False)  # Time jumps while a step runs, and that is not slow.
@@ -78,12 +82,14 @@ class VirtualCloudCase(IntegrationTestCase):
                 record.update(commands)
         return record
 
-    async def post(self, _serial, commands, still_wanted=None):
+    async def post(self, _serial, commands, still_wanted, started):
         await asyncio.sleep(0)
         if self.send_gate:
             await self.send_gate.wait()  # A cooldown, or a new token.
-        if still_wanted and not await still_wanted():
+        # As the API asks it: right before the HTTP attempt, which then starts.
+        if not await still_wanted():
             raise CommandSuperseded("No longer wanted")
+        started()
         if self.send_errors:
             raise self.send_errors.pop(0)
         self.posts.append((round(self.t, 1), dict(commands)))
