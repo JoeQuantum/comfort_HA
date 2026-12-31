@@ -254,14 +254,19 @@ class KumoCloudAPI:
             await self.refresh_access_token()
 
     async def _request(
-        self, method: str, endpoint: str, data: dict[str, Any] | None = None
+        self,
+        method: str,
+        endpoint: str,
+        data: dict[str, Any] | None = None,
+        *,
+        before_post: Callable[[], None] | None = None,
     ) -> dict[str, Any]:
         """Recover a rejected token once, for both polls and commands."""
         await self._ensure_token_valid()
         for attempt in range(2):
             generation = self._token_generation
             try:
-                return await self._request_with_retries(method, endpoint, data)
+                return await self._request_with_retries(method, endpoint, data, before_post)
             except KumoCloudAuthError:
                 if attempt:
                     # Do not invalidate a newer token installed by another request.
@@ -272,7 +277,11 @@ class KumoCloudAPI:
         raise KumoCloudAuthError("Authentication failed")
 
     async def _request_with_retries(
-        self, method: str, endpoint: str, data: dict[str, Any] | None
+        self,
+        method: str,
+        endpoint: str,
+        data: dict[str, Any] | None,
+        before_post: Callable[[], None] | None,
     ) -> dict[str, Any]:
         """Retry reads and explicit throttling, never an ambiguous command timeout."""
         url = f"{self.base_url}/{API_VERSION}{endpoint}"
@@ -294,6 +303,9 @@ class KumoCloudAPI:
                             response.raise_for_status()
                             return await response.json()
                     elif method.upper() == "POST":
+                        # A token refresh or account cooldown can outlive the intent.
+                        if before_post is not None:
+                            before_post()
                         async with self.session.post(
                             url, headers=headers, json=data
                         ) as response:
@@ -394,11 +406,17 @@ class KumoCloudAPI:
             raise
 
     async def send_command(
-        self, device_serial: str, commands: dict[str, Any]
+        self,
+        device_serial: str,
+        commands: dict[str, Any],
+        *,
+        before_post: Callable[[], None] | None = None,
     ) -> dict[str, Any]:
         """Send command to device."""
         data = {"deviceSerial": device_serial, "commands": commands}
-        response = await self._request("POST", "/devices/send-command", data)
+        response = await self._request(
+            "POST", "/devices/send-command", data, before_post=before_post
+        )
         if isinstance(response, dict) and (
             response.get("success") is False
             or response.get("error")

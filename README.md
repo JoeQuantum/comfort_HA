@@ -137,6 +137,7 @@ so readings continue to update if the live connection drops.
 | A sensor shows `unknown` | Check for missing data, invalid wireless readings or a filter timestamp without a time zone. |
 | A temperature change is rejected | Check both targets against the unit’s limits, including the target you left unchanged. |
 | A command is delayed or the target changes back | Writes to one unit are spaced five seconds apart. Home Assistant shows an accepted target for up to two minutes while awaiting confirmation. |
+| A newer OFF superseded a mode change | The unit was turned off while the request was waiting. Select a mode again if you want to turn it back on. |
 
 **If a command times out**, check the app before trying again. The unit may
 already have acted on it. The integration won't resend it automatically.
