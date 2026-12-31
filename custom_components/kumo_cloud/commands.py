@@ -6,8 +6,11 @@ import asyncio
 from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import datetime
 from time import monotonic
 from typing import Any
+
+from homeassistant.util import dt as dt_util
 
 from .api import KumoCloudConnectionError
 
@@ -19,6 +22,7 @@ class Request:
     explicit: dict[str, Any]
     preserve: set[str]
     result: asyncio.Future[None]
+    queued_at: datetime
 
 
 class CommandQueue:
@@ -29,12 +33,17 @@ class CommandQueue:
         self.worker: asyncio.Task | None = None
         self.ready_at = 0.0
         self.generation = 0
+        self.powered_off: bool | None = None
+        self.last_external_off: datetime | None = None
+        self.sending_off = False
 
     def device_removed(self) -> None:
         """Fail unsent requests and invalidate results from the old membership."""
         # Keep the worker and pacing deadline. An in-flight send may still
         # complete, even if the unit rejoins before the cloud responds.
         self.generation += 1
+        self.powered_off = None
+        self.last_external_off = None
         while self.waiting:
             result = self.waiting.popleft().result
             if not result.done():
@@ -46,11 +55,11 @@ class CommandQueue:
         self,
         commands: dict[str, Any],
         preserve: set[str],
-        dispatch: Callable[[dict[str, Any], set[str]], Awaitable[None]],
+        dispatch: Callable[[dict[str, Any], set[str], datetime], Awaitable[None]],
     ) -> None:
         result = asyncio.get_running_loop().create_future()
         explicit = {k: v for k, v in commands.items() if k not in preserve}
-        self.waiting.append(Request(explicit, preserve, result))
+        self.waiting.append(Request(explicit, preserve, result, dt_util.utcnow()))
         if self.worker is None:
             worker = asyncio.create_task(self._run(dispatch))
             # An eager task can already have finished and cleared self.worker.
@@ -92,7 +101,8 @@ class CommandQueue:
                 explicit = {k: v for item in batch for k, v in item.explicit.items()}
                 preserve = set.union(*(r.preserve for r in batch)) - explicit.keys()
                 try:
-                    await dispatch(explicit, preserve)
+                    # A mode change is always the only request in its batch.
+                    await dispatch(explicit, preserve, batch[0].queued_at)
                 except asyncio.CancelledError:
                     for request in batch:
                         request.result.cancel()

@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- A newer OFF reported while a mode change is waiting now cancels that
+  change, so it cannot turn the unit back on. You can still turn the unit
+  on deliberately after the OFF ([#30](https://github.com/JoeQuantum/comfort_HA/issues/30)).
+
 ## [1.5.4] - 2026-12-29
 
 ### Licensing

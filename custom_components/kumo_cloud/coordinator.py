@@ -85,6 +85,15 @@ def _parse_updated_at(value: Any) -> datetime | None:
     return updated
 
 
+def _powered_off(detail: dict[str, Any]) -> bool | None:
+    """An adapter may keep its running mode while powered off."""
+    if detail.get("power") == 0 or detail.get("operationMode") == "off":
+        return True
+    if detail.get("power") == 1 or detail.get("operationMode"):
+        return False
+    return None
+
+
 def _placeholders(record: dict[str, Any]) -> set[str]:
     """Fields of a device record that are cloud placeholders, not readings."""
     fields = {f for f in PLACEHOLDER_FIELDS if record.get(f) == PLACEHOLDER_VALUE}
@@ -177,6 +186,42 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
         self.device_revisions[device_serial] = revision
         return revision
 
+    def _observe_off(self, serial: str, detail: dict[str, Any]) -> None:
+        """Remember a transition in accepted telemetry, never a repeated OFF."""
+        queue = self.command_queues.get(serial)
+        if queue is None or (off := _powered_off(detail)) is None:
+            return
+        was_running = queue.powered_off is False
+        queue.powered_off = off
+        if not was_running or not off or queue.sending_off:
+            return
+        pending = self.cached_commands.get((serial, "operationMode"))
+        if pending and pending.value == "off":
+            # A delayed confirmation of our own OFF can follow a newer turn-on.
+            return
+        stamps = self._field_stamps.get(serial, {})
+        for field, value in (("power", 0), ("operationMode", "off")):
+            if detail.get(field) == value and (stamp := stamps.get(field)):
+                # A late report may predate the request. Never let a future
+                # device timestamp block a turn-on requested after this report.
+                queue.last_external_off = min(
+                    stamp.state or stamp.seen, dt_util.utcnow()
+                )
+                return
+
+    def check_queued_mode(self, serial: str, queued_at: datetime) -> None:
+        """Reject a stale turn-on before dispatch and before each POST."""
+        off = self.command_queues[serial].last_external_off
+        if off is None or off <= queued_at:
+            return
+        # Do not let an earlier, unconfirmed mode hide the newer OFF.
+        key = (serial, "operationMode")
+        if (pending := self.cached_commands.get(key)) and pending.value != "off":
+            del self.cached_commands[key]
+            self._schedule_pending_expiry()
+            self.async_update_listeners()
+        raise ServiceValidationError("A newer OFF superseded the requested mode.")
+
     def _process_pending_commands(
         self,
         device_serial: str,
@@ -189,6 +234,7 @@ class KumoCloudDataUpdateCoordinator(DataUpdateCoordinator):
         partial update cannot confirm a setting it does not carry.
         """
         self._expire_pending_commands()
+        self._observe_off(device_serial, device_detail)
         for key, pending in list(self.cached_commands.items()):
             serial, command = key
             if serial != device_serial:
@@ -725,26 +771,44 @@ class KumoCloudDevice:
         if self.device_serial not in self.coordinator.devices:
             raise KumoCloudConnectionError("Device is no longer on this site")
         queue = self.coordinator.command_queues.setdefault(self.device_serial, CommandQueue())
+        if queue.powered_off is None:
+            queue.powered_off = _powered_off(self.device_data)
         await queue.submit(commands, preserve or set(), self._dispatch)
 
-    async def _dispatch(self, commands: dict[str, Any], preserve: set[str]) -> None:
+    async def _dispatch(
+        self, commands: dict[str, Any], preserve: set[str], queued_at: datetime
+    ) -> None:
         coordinator = self.coordinator
         serial = self.device_serial
         if serial not in coordinator.devices:
             raise KumoCloudConnectionError("Device removed while command was waiting")
+        queue = coordinator.command_queues[serial]
+        mode = commands.get("operationMode")
+
+        def check_mode() -> None:
+            coordinator.check_queued_mode(serial, queued_at)
+
+        if mode and mode != "off":
+            check_mode()
         state = self.control_data
         for key in preserve:
             if state.get(key) is not None:
                 commands[key] = state[key]
         self.validate_command(commands)
-        queue = coordinator.command_queues[serial]
         generation = queue.generation
+        queue.sending_off = mode == "off"
         try:
-            await coordinator.api.send_command(serial, commands)
+            if mode and mode != "off":
+                await coordinator.api.send_command(
+                    serial, commands, before_post=check_mode
+                )
+            else:
+                await coordinator.api.send_command(serial, commands)
         except KumoCloudAuthError as err:
             coordinator.async_auth_failed()
             raise ConfigEntryAuthFailed("Cloud authentication failed") from err
         finally:
+            queue.sending_off = False
             queue.sent()
 
         # Acceptance still belongs to the caller. Never carry it across a
